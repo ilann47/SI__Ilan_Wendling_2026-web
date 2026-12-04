@@ -1,9 +1,5 @@
 import { type ResourceConfig } from '../components/crud/resourceConfig';
-import { cols } from './columns';
-import PaymentsIcon from '@mui/icons-material/Payments';
-import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
-import { Button } from '@mui/material';
-import { Link as RouterLink } from 'react-router-dom';
+import { validateDateNotBefore } from '../utils/formValidation';
 
 export const contaPagarConfig: ResourceConfig = {
   key: 'contas-pagar',
@@ -13,6 +9,8 @@ export const contaPagarConfig: ResourceConfig = {
   plural: 'Contas a Pagar',
   grammaticalGender: 'feminine',
   tenantAware: true,
+  canCreate: false,
+  canEdit: false,
   permissions: {
     read: ['finance:read'],
     create: ['finance:manage'],
@@ -21,8 +19,6 @@ export const contaPagarConfig: ResourceConfig = {
   requiredAllPermissions: {
     create: ['suppliers:read'],
   },
-  subtitle: 'Títulos a pagar de fornecedores.',
-  unavailableRelations: ['Pagamentos individuais', 'Documento de origem detalhado'],
   filters: [
     { name: 'situacao', label: 'Situação', type: 'select', options: [
       { value: 'PENDENTE', label: 'Pendente' },
@@ -36,37 +32,8 @@ export const contaPagarConfig: ResourceConfig = {
       type: 'reference',
       reference: { basePath: '/api/fornecedores', labelField: 'nome' },
     },
-    {
-      name: 'notaEntradaId',
-      label: 'Nota de entrada',
-      type: 'reference',
-      reference: { basePath: '/api/notas-entrada', labelField: 'numero' },
-    },
   ],
-  defaultSort: 'dataVencimento,asc',
-  canEdit: false,
-  canDelete: false,
-  columns: [
-    cols.id(),
-    cols.text('fornecedorNome', 'Fornecedor'),
-    cols.text('notaEntradaNumero', 'Nota', {
-      renderCell: (params) => params.row.notaEntradaId ? (
-        <Button
-          component={RouterLink}
-          to={`/app/notas-entrada/${params.row.notaEntradaId}`}
-          size="small"
-          onClick={(event) => event.stopPropagation()}
-        >
-          {params.value ?? `Nota ${params.row.notaEntradaId}`}
-        </Button>
-      ) : '—',
-    }),
-    cols.number('numeroParcela', 'Parc.'),
-    cols.money('valorTotal', 'Total'),
-    cols.money('valorPago', 'Pago'),
-    cols.date('dataVencimento', 'Vencimento'),
-    cols.status('situacao', 'Situação'),
-  ],
+  columns: [],
   fields: [
     {
       name: 'fornecedorId',
@@ -96,36 +63,18 @@ export const contaPagarConfig: ResourceConfig = {
     { name: 'valorMulta', label: 'Multa', type: 'money', step: 0.000001, cols: 3 },
     { name: 'valorTotal', label: 'Total (auto se vazio)', type: 'money', step: 0.000001, cols: 4 },
     { name: 'dataEmissao', label: 'Emissão', type: 'date', cols: 4 },
-    { name: 'dataVencimento', label: 'Vencimento', type: 'date', required: true, cols: 4 },
+    {
+      name: 'dataVencimento',
+      label: 'Vencimento',
+      type: 'date',
+      required: true,
+      cols: 4,
+      dependsOn: ['dataEmissao'],
+      validate: validateDateNotBefore('dataEmissao', 'A data de vencimento não pode ser anterior à emissão.'),
+    },
     { name: 'numeroParcela', label: 'Parcela', type: 'integer', cols: 3 },
     { name: 'totalParcelas', label: 'Total parcelas', type: 'integer', cols: 3 },
     { name: 'observacao', label: 'Observação', type: 'textarea' },
-  ],
-  rowActions: [
-    {
-      key: 'baixar',
-      label: 'Baixar (pagamento)',
-      icon: <PaymentsIcon />,
-      color: 'success',
-      method: 'post',
-      pathSuffix: (r) => `/${r.id}/baixa`,
-      payloadAs: 'body',
-      formFields: [
-        { name: 'valor', label: 'Valor', type: 'money', step: 0.000001, required: true, cols: 6 },
-        { name: 'data', label: 'Data', type: 'date', cols: 6 },
-      ],
-      visible: (r) => r.situacao !== 'PAGA' && r.situacao !== 'CANCELADA',
-    },
-    {
-      key: 'cancelar',
-      label: 'Cancelar',
-      icon: <CancelOutlinedIcon />,
-      color: 'error',
-      method: 'post',
-      pathSuffix: (r) => `/${r.id}/cancelamento`,
-      confirm: 'Cancelar este título?',
-      visible: (r) => r.situacao !== 'PAGA' && r.situacao !== 'CANCELADA',
-    },
   ],
 };
 
@@ -137,10 +86,10 @@ export const contaReceberConfig: ResourceConfig = {
   plural: 'Contas a Receber',
   grammaticalGender: 'feminine',
   tenantAware: true,
+  canCreate: false,
+  canEdit: false,
   permissions: { read: ['finance:read'], create: ['finance:manage'], update: ['finance:manage'] },
   requiredAllPermissions: { create: ['customers:read'] },
-  subtitle: 'Títulos a receber de clientes.',
-  unavailableRelations: ['Recebimentos individuais', 'Documento de origem detalhado'],
   filters: [
     { name: 'situacao', label: 'Situação', type: 'select', options: [
       { value: 'PENDENTE', label: 'Pendente' },
@@ -149,18 +98,7 @@ export const contaReceberConfig: ResourceConfig = {
       { value: 'CANCELADA', label: 'Cancelada' },
     ] },
   ],
-  defaultSort: 'dataVencimento,asc',
-  canEdit: false,
-  canDelete: false,
-  columns: [
-    cols.id(),
-    cols.text('clienteNome', 'Cliente'),
-    cols.number('numeroParcela', 'Parc.'),
-    cols.money('valorTotal', 'Total'),
-    cols.money('valorRecebido', 'Recebido'),
-    cols.date('dataVencimento', 'Vencimento'),
-    cols.status('situacao', 'Situação'),
-  ],
+  columns: [],
   fields: [
     {
       name: 'clienteId',
@@ -190,36 +128,18 @@ export const contaReceberConfig: ResourceConfig = {
     { name: 'valorMulta', label: 'Multa', type: 'money', cols: 3 },
     { name: 'valorTotal', label: 'Total (auto se vazio)', type: 'money', cols: 4 },
     { name: 'dataEmissao', label: 'Emissão', type: 'date', cols: 4 },
-    { name: 'dataVencimento', label: 'Vencimento', type: 'date', required: true, cols: 4 },
+    {
+      name: 'dataVencimento',
+      label: 'Vencimento',
+      type: 'date',
+      required: true,
+      cols: 4,
+      dependsOn: ['dataEmissao'],
+      validate: validateDateNotBefore('dataEmissao', 'A data de vencimento não pode ser anterior à emissão.'),
+    },
     { name: 'numeroParcela', label: 'Parcela', type: 'integer', cols: 3 },
     { name: 'totalParcelas', label: 'Total parcelas', type: 'integer', cols: 3 },
     { name: 'observacao', label: 'Observação', type: 'textarea' },
-  ],
-  rowActions: [
-    {
-      key: 'baixar',
-      label: 'Baixar (recebimento)',
-      icon: <PaymentsIcon />,
-      color: 'success',
-      method: 'post',
-      pathSuffix: (r) => `/${r.id}/baixa`,
-      payloadAs: 'body',
-      formFields: [
-        { name: 'valor', label: 'Valor', type: 'money', step: 0.000001, required: true, cols: 6 },
-        { name: 'data', label: 'Data', type: 'date', cols: 6 },
-      ],
-      visible: (r) => r.situacao !== 'RECEBIDA' && r.situacao !== 'CANCELADA',
-    },
-    {
-      key: 'cancelar',
-      label: 'Cancelar',
-      icon: <CancelOutlinedIcon />,
-      color: 'error',
-      method: 'post',
-      pathSuffix: (r) => `/${r.id}/cancelamento`,
-      confirm: 'Cancelar este título?',
-      visible: (r) => r.situacao !== 'RECEBIDA' && r.situacao !== 'CANCELADA',
-    },
   ],
 };
 

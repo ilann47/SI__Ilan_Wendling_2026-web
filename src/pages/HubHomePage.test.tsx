@@ -252,7 +252,10 @@ describe('home do Hub', () => {
     expect(within(group).getByText('3 de 12 pendências')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Notas de entrada' })).toBeVisible();
     expect(within(group).getByRole('link', { name: /Pagar Fornecedor com nome extenso 1/ })).toHaveAttribute('href', '/app/contas-pagar?detail=1');
-    expect(within(group).getByRole('link', { name: 'Abrir listagem de Contas a pagar' })).toHaveAttribute('href', '/app/contas-pagar');
+    expect(within(group).getByRole('link', { name: 'Abrir listagem de Contas a pagar' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/app\/contas-pagar\?situacao=PENDENTE&dataVencimentoAte=\d{4}-\d{2}-\d{2}$/),
+    );
     await user.click(within(group).getByRole('button', { name: 'Ver mais de Contas a pagar' }));
     expect(within(group).getAllByRole('listitem')).toHaveLength(5);
     expect(within(group).getByText('5 de 12 pendências')).toBeVisible();

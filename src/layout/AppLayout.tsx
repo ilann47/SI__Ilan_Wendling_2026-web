@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Box } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
@@ -7,12 +7,8 @@ import { ContextSelector } from './ContextSelector';
 import { resolveHubModule } from './hubModules';
 import { APP_HEADER_HEIGHTS } from './layoutMetrics';
 import { useColorMode } from '../context/ColorModeContext';
-import { useUiPreferences } from '../preferences/useUiPreferences';
 import { getThemeTokens } from '../theme/hubTokens';
 import { QuickFormPageHost } from '../components/form/QuickFormPageHost';
-import { useAuth } from '../auth/AuthContext';
-import { canOpenAppPath } from '../auth/routeAccess';
-import { isOperationalNavigationPath } from './operationalNavigation';
 
 export interface AppLayoutContext {
   openArea: (areaId: string) => void;
@@ -23,19 +19,11 @@ export function AppLayout() {
   const theme = useTheme();
   const { mode } = useColorMode();
   const colors = getThemeTokens(mode);
-  const { rememberPath } = useUiPreferences();
-  const { permissions, user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const activeModule = resolveHubModule(location.pathname, location.search);
   const [requestedArea, setRequestedArea] = useState<string | null>(null);
   const clearAreaRequest = useCallback(() => setRequestedArea(null), []);
-
-  useEffect(() => {
-    if (/^\/app\/?$/.test(location.pathname) || location.pathname.startsWith('/app/areas/')) return;
-    const path = `${location.pathname}${location.search}`;
-    if (isOperationalNavigationPath(path) && canOpenAppPath(path, permissions, user?.perfil)) rememberPath(path);
-  }, [location.pathname, location.search, rememberPath, permissions, user?.perfil]);
 
   return (
     <Box sx={{

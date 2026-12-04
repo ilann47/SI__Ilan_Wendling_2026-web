@@ -6,6 +6,8 @@ export interface FinancialOrigin { tipo: string; id: number | null; numero: stri
 export interface FinancialAccount {
   id: number; organizacaoId: number; version: number;
   clienteNome?: string; fornecedorNome?: string;
+  notaEntradaId?: number | null; notaEntradaNumero?: string | null;
+  notaEntradaModelo?: string | null; notaEntradaSerie?: string | null;
   numeroParcela: number; totalParcelas: number;
   valorOriginal: number; valorTotal: number; valorPago?: number; valorRecebido?: number;
   valorDesconto: number; valorJuros: number; valorMulta: number; saldo: number;

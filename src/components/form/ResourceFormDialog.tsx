@@ -11,6 +11,7 @@ import type { FieldConfig } from './fieldConfig';
 import { ResourceFormFields, buildResourceDefaults, buildResourcePayload } from './ResourceFormFields';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { AppDialog } from '../common/AppDialog';
+import { applyApiFieldErrors, hasBlockingFormErrors } from '../../utils/formValidation';
 
 interface Props {
   open: boolean;
@@ -20,13 +21,14 @@ interface Props {
   initialValues?: Record<string, unknown> | null;
   submitting?: boolean;
   conflictMessage?: string | null;
+  apiError?: unknown;
   onReload?: () => void;
   reloading?: boolean;
   resetKey?: number;
   confirmDiscard?: boolean;
   maxWidth?: DialogProps['maxWidth'];
   onClose: () => void;
-  onSubmit: (values: Record<string, unknown>) => void;
+  onSubmit: (values: Record<string, unknown>) => void | Promise<unknown>;
 }
 
 export { buildResourcePayload } from './ResourceFormFields';
@@ -39,6 +41,7 @@ export function ResourceFormDialog({
   initialValues,
   submitting,
   conflictMessage,
+  apiError,
   onReload,
   reloading,
   resetKey,
@@ -55,6 +58,7 @@ export function ResourceFormDialog({
   const [discardOpen, setDiscardOpen] = useState(false);
   const formId = useId();
   const { errors, isDirty, isValid } = methods.formState;
+  const isEdit = !!initialValues;
 
   useEffect(() => {
     if (open) {
@@ -64,7 +68,18 @@ export function ResourceFormDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, resetKey]);
 
-  const submit = methods.handleSubmit((values) => onSubmit(buildResourcePayload(fields, values)));
+  useEffect(() => {
+    if (!open || !apiError) return;
+    applyApiFieldErrors(apiError, methods.setError, { allowedFields: fields.map((f) => f.name) });
+  }, [apiError, fields, methods.setError, open]);
+
+  const submit = methods.handleSubmit(async (values) => {
+    try {
+      await onSubmit(buildResourcePayload(fields, values, isEdit ? 'edit' : 'create', initialValues));
+    } catch (cause) {
+      applyApiFieldErrors(cause, methods.setError, { allowedFields: fields.map((f) => f.name) });
+    }
+  });
   const requestClose = () => {
     if (confirmDiscard && isDirty) {
       setDiscardOpen(true);
@@ -89,7 +104,7 @@ export function ResourceFormDialog({
               Cancelar
             </Button>
             <Button form={formId} type="submit" variant="contained"
-              disabled={submitting || !isValid || Object.keys(errors).length > 0}
+              disabled={submitting || !isValid || hasBlockingFormErrors(errors)}
               aria-busy={!!submitting}
               aria-label={submitting ? 'Salvando…' : undefined}
               startIcon={submitting ? (

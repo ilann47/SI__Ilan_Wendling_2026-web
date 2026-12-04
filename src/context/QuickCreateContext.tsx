@@ -40,6 +40,7 @@ interface StackEntry {
   organizationId?: number;
   origin?: string;
   error?: string;
+  rawError?: unknown;
 }
 
 /**
@@ -144,7 +145,7 @@ export function QuickCreateProvider({ children, pagesInLayout = false }: { child
       if (pending.current.has(entry.key) || entry.organizationId !== currentOrganization.current
         || !hasResourceActionPermission(entry.config, action, permissions)) return;
       pending.current.add(entry.key);
-      setStack((s) => s.map((e) => (e.key === entry.key ? { ...e, submitting: true, error: undefined } : e)));
+      setStack((s) => s.map((e) => (e.key === entry.key ? { ...e, submitting: true, error: undefined, rawError: undefined } : e)));
       try {
         const resource = createResourceApi<{ id: number }, Record<string, unknown>>(
           entry.config.basePath,
@@ -194,7 +195,7 @@ export function QuickCreateProvider({ children, pagesInLayout = false }: { child
           return;
         }
         notify(describeError(err), 'error');
-        setStack((s) => s.map((e) => (e.key === entry.key ? { ...e, submitting: false, error: describeError(err) } : e)));
+        setStack((s) => s.map((e) => (e.key === entry.key ? { ...e, submitting: false, error: describeError(err), rawError: err } : e)));
       } finally { pending.current.delete(entry.key); }
     },
     [permissions, queryClient, notify],
@@ -241,7 +242,7 @@ export function QuickCreateProvider({ children, pagesInLayout = false }: { child
     <Box hidden={entry.key !== activePage} sx={{ display: entry.key === activePage ? undefined : 'none' }}>
       <ResourceFormPage title={title(entry)} fields={entry.config.fields} initialValues={entry.initialValues}
         resetKey={entry.revision} submitting={entry.submitting} reloading={entry.reloading}
-        error={entry.error} guardNavigation={entry.key === activePage} contextual
+        error={entry.error} apiError={entry.rawError} guardNavigation={entry.key === activePage} contextual
         onReload={entry.mode === 'edit' && entry.error ? () => void reloadEdit(entry) : undefined}
         onClose={() => close(entry)} onSubmit={(values) => savePage(entry, values)} onSaved={(id) => finish(entry.key, id)} />
     </Box>
@@ -261,6 +262,7 @@ export function QuickCreateProvider({ children, pagesInLayout = false }: { child
           initialValues={entry.initialValues}
           submitting={entry.submitting}
           conflictMessage={entry.error}
+          apiError={entry.rawError}
           onReload={entry.mode === 'edit' ? () => void reloadEdit(entry) : undefined}
           reloading={entry.reloading}
           resetKey={entry.revision}

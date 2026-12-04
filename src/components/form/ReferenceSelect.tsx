@@ -100,6 +100,7 @@ export function ReferenceSelect({
                 <Tooltip title="Limpar">
                   <IconButton
                     size="small"
+                    aria-label="Limpar seleção"
                     onClick={(e) => {
                       e.stopPropagation();
                       onChange(null);

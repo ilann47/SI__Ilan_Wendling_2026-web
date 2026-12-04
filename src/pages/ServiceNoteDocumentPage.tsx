@@ -20,14 +20,17 @@ import { ListingSkeleton } from '../components/listing/ListingSkeleton';
 import { serviceNoteListHref } from '../features/fiscal/serviceNoteNavigation';
 import { serviceNoteEditFields } from '../resources/fiscal';
 import { formatCurrency, formatDate, formatDateTime, formatNumber, formatPercent } from '../utils/format';
+import { extractApiFieldErrors } from '../utils/formValidation';
 
 type Action = 'edit' | 'issue' | 'cancel' | 'delete';
 type Intent = { action: Action; version: number; values?: Record<string, unknown> };
 
-function CancelServiceNoteDialog({ busy, error, close, confirm }: {
-  busy: boolean; error: string | null; close: () => void; confirm: (reason: string) => void;
+function CancelServiceNoteDialog({ busy, error, apiError, close, confirm }: {
+  busy: boolean; error: string | null; apiError?: unknown; close: () => void; confirm: (reason: string) => void;
 }) {
   const [reason, setReason] = useState('');
+  const [touchedAfterError, setTouchedAfterError] = useState(false);
+  const serverReasonError = !touchedAfterError ? extractApiFieldErrors(apiError).motivo : undefined;
   const formId = useId();
   const clean = reason.trim();
   const valid = clean.length > 0 && clean.length <= 500;
@@ -38,11 +41,12 @@ function CancelServiceNoteDialog({ busy, error, close, confirm }: {
     </>}>
     <Stack component="form" id={formId} spacing={2} onSubmit={(event) => {
       event.preventDefault();
-      if (valid && !busy) confirm(clean);
+      if (valid && !busy) { setTouchedAfterError(false); confirm(clean); }
     }}>
       <Alert severity="warning">As parcelas sem recebimento serão canceladas. O histórico da nota será preservado.</Alert>
       {error && <Alert severity="error">{error}</Alert>}
-      <TextField label="Motivo do cancelamento" value={reason} onChange={(event) => setReason(event.target.value)}
+      <TextField label="Motivo do cancelamento" value={reason} onChange={(event) => { setTouchedAfterError(true); setReason(event.target.value); }}
+        error={!!serverReasonError} helperText={serverReasonError}
         disabled={busy} required multiline minRows={2} fullWidth inputProps={{ maxLength: 500 }} />
     </Stack>
   </AppDialog>;
@@ -137,7 +141,7 @@ function ServiceNoteDocument({ org, id, permissions }: { org: number; id: number
   if (canEdit && intent?.action === 'edit' && editLocation.name === 'editar') {
     const closeEditor = () => { editLocation.close(); setIntent(null); setError(null); };
     return <ResourceFormPage title="Editar rascunho da nota" fields={serviceNoteEditFields(linked)}
-      initialValues={{ ...note, itens: editItems }} resetKey={editRevision} error={error}
+      initialValues={{ ...note, itens: editItems }} resetKey={editRevision} error={error} apiError={command.error}
       submitting={command.isPending} reloading={detail.isFetching}
       submitDisabled={reloadRequired || intent.version !== version}
       onReload={error && (reloadRequired || intent.version !== version) ? () => void (async () => {
@@ -230,7 +234,7 @@ function ServiceNoteDocument({ org, id, permissions }: { org: number; id: number
           </Stack> : <Typography variant="body2">Nenhuma conta foi gerada.</Typography>}
       </Card>}
     </Stack>
-    {intent?.action === 'cancel' && <CancelServiceNoteDialog busy={command.isPending} error={error}
+    {intent?.action === 'cancel' && <CancelServiceNoteDialog busy={command.isPending} error={error} apiError={command.error}
       close={close} confirm={(motivo) => run({ motivo })} />}
     <ConfirmDialog open={intent?.action === 'issue'} title="Emitir nota internamente"
       message="As parcelas conferidas serão lançadas como contas a receber. A nota não será enviada ao fisco."

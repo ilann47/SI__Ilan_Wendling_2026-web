@@ -5,8 +5,7 @@ import PeopleOutlinedIcon from '@mui/icons-material/PeopleOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined';
 import type { ReactElement } from 'react';
-import { areaFlatNavItems, areaMenuFor, areaMenus, filterNavItem } from './areaNavigation';
-import { navGroups, type NavItem } from './navigation';
+import { areaFlatNavItems, areaMenus, type NavItem } from './areaNavigation';
 import type { Perfil } from '../auth/AuthContext';
 
 export interface HubModule {
@@ -104,12 +103,7 @@ export function resolveHubModule(pathname: string, search = ''): HubModule | nul
 }
 
 export function moduleNavItems(module: HubModule, permissions: readonly string[], profile?: Perfil): NavItem[] {
-  if (areaMenuFor(module.id)) {
-    return areaFlatNavItems(module.id, permissions, profile);
-  }
-  const group = navGroups.find((candidate) => candidate.label === module.groupLabel);
-  if (!group) return [];
-  return group.items.filter((item) => filterNavItem(item, permissions, profile));
+  return areaFlatNavItems(module.id, permissions, profile);
 }
 
 export function canOpenHubModule(module: HubModule, permissions: readonly string[], profile?: Perfil): boolean {

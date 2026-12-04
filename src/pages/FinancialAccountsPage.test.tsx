@@ -115,6 +115,49 @@ describe('Financeiro operacional', () => {
     expect(api.get).toHaveBeenCalledWith('/api/contas-receber/resumo', { params: { situacao: 'PARCIAL' } });
   });
 
+  it('exibe colunas de número, modelo e série da nota de entrada em contas a pagar', async () => {
+    const payableFromNote = {
+      id: 91,
+      fornecedorNome: 'Distribuidora Sul',
+      notaEntradaId: 2,
+      notaEntradaNumero: '123',
+      notaEntradaModelo: '55',
+      notaEntradaSerie: '1',
+      situacao: 'PENDENTE',
+      numeroParcela: 1,
+      totalParcelas: 3,
+      valorOriginal: 150,
+      valorTotal: 150,
+      valorPago: 0,
+      saldo: 150,
+      dataVencimento: '2030-11-10',
+      origem: { tipo: 'NOTA_ENTRADA', id: 2, numero: '123', url: '/app/notas-entrada/2' },
+    };
+    vi.mocked(useAuth).mockReturnValue({
+      activeOrganization: { organizationId: 7 },
+      permissions: ['finance:read', 'fiscal:read'],
+    } as ReturnType<typeof useAuth>);
+    vi.spyOn(api, 'get').mockImplementation(async (path) => ({
+      data: String(path).endsWith('/resumo')
+        ? { quantidade: 1, valorOriginal: 150, valorTotal: 150, valorBaixado: 0, saldo: 150 }
+        : { content: [payableFromNote], totalElements: 1, totalPages: 1 },
+    }));
+    const router = createMemoryRouter([{ path: '*', element: <FinancialAccountsPage tipo="pagar" /> }], {
+      initialEntries: ['/app/contas-pagar'],
+    });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <LocalizationProvider dateAdapter={AdapterDayjs}><RouterProvider router={router} /></LocalizationProvider>
+    </QueryClientProvider>);
+
+    const table = await screen.findByRole('table', { name: 'Títulos a pagar' });
+    expect(within(table).getByRole('columnheader', { name: 'Número' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Modelo' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Série' })).toBeInTheDocument();
+    expect(within(table).getByText('123')).toBeInTheDocument();
+    expect(within(table).getByText('55')).toBeInTheDocument();
+    expect(within(table).getByText('1')).toBeInTheDocument();
+  });
+
   it('preserva chave e conteúdo para repetir baixa após falha de conexão', async () => {
     setup(['finance:read', 'finance:manage']);
     const post = vi.spyOn(api, 'post').mockRejectedValueOnce(new Error('Falha de conexão')).mockResolvedValueOnce({ data: { ...title, saldo: 0 } });

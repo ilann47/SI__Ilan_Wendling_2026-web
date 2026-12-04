@@ -7,28 +7,35 @@ import {
   Alert,
   Box,
   Button,
+  Card,
+  CardContent,
+  Chip,
   CircularProgress,
   MenuItem,
   Stack,
   Tab,
   Tabs,
   TextField,
+  Typography,
 } from '@mui/material';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, describeError, ifMatchHeaders } from '../api/client';
 import { tenantQueryKey } from '../api/queryKeys';
 import { useAuth } from '../auth/AuthContext';
 import { allowsAccess, MEMBERSHIP_INVITE_ACCESS } from '../auth/accessPolicy';
+import { AppDialog } from '../components/common/AppDialog';
 import { OperationCard } from '../components/enterprise/OperationCard';
 import { OperationalReferenceSelect } from '../components/enterprise/OperationalReferenceSelect';
 import { ResourceSnapshot } from '../components/enterprise/ResourceSnapshot';
 import { ReferenceSelect } from '../components/form/ReferenceSelect';
-import { NumberField } from '../components/form/NumberField';
 import { OperationalFormDialog } from '../components/form/OperationalFormDialog';
 import { RecordDetailPage } from '../components/listing/RecordDetailPage';
 import { PageHeader } from '../components/common/PageHeader';
 import { useSnackbar } from '../components/SnackbarProvider';
+import { currencyChoices, planChoices, regionChoices, timeZoneChoices } from '../features/organizations/organizationChoices';
+import { formatDateTime } from '../utils/format';
+import { extractApiFieldErrors } from '../utils/formValidation';
 import { useOperationalWorkspace } from '../workspace/OperationalWorkspaceContext';
 
 interface OrganizationResponse {
@@ -54,14 +61,18 @@ interface MembershipResponse {
   joinedAt: string;
 }
 
-interface RoleAssignmentResponse {
+export interface RoleAssignmentRecord {
   id: number;
   membershipId: number;
   organizationId: number;
   roleCode: string;
-  validFrom: string;
-  validUntil?: string | null;
-  revokedAt?: string | null;
+  scopeType: string;
+  scopeId: number | null;
+  grantedAt: string;
+  validFrom: string | null;
+  validUntil: string | null;
+  revokedAt: string | null;
+  revocationReason: string | null;
   version: number;
 }
 
@@ -138,11 +149,77 @@ function OrganizationProfile() {
         <TextField label="Razão social" value={form.legalName} onChange={(event) => update('legalName', event.target.value)} required />
         <TextField label="Nome fantasia" value={form.tradeName} onChange={(event) => update('tradeName', event.target.value)} />
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          <TextField label="Moeda padrão" value={form.currency} onChange={(event) => update('currency', event.target.value.toUpperCase())} inputProps={{ maxLength: 3 }} required fullWidth helperText="Ex.: BRL" />
-          <TextField label="Região" value={form.region} onChange={(event) => update('region', event.target.value.toUpperCase())} required fullWidth />
-          <TextField label="Plano" value={form.plan} onChange={(event) => update('plan', event.target.value.toUpperCase())} required fullWidth />
+          <TextField
+            label="Moeda padrão"
+            select
+            SelectProps={{ native: true }}
+            disabled={saving}
+            value={form.currency}
+            onChange={(event) => update('currency', event.target.value.toUpperCase())}
+            required
+            fullWidth
+            inputProps={{ 'aria-label': 'Moeda padrão' }}
+          >
+            {form.currency && !currencyChoices.some((c) => c.value === form.currency) && (
+              <option value={form.currency}>{form.currency}</option>
+            )}
+            {currencyChoices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </TextField>
+          <TextField
+            label="Região"
+            select
+            SelectProps={{ native: true }}
+            disabled={saving}
+            value={form.region}
+            onChange={(event) => update('region', event.target.value.toUpperCase())}
+            required
+            fullWidth
+            inputProps={{ 'aria-label': 'Região' }}
+          >
+            {form.region && !regionChoices.some((r) => r.value === form.region) && (
+              <option value={form.region}>{form.region}</option>
+            )}
+            {regionChoices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </TextField>
+          <TextField
+            label="Plano"
+            select
+            SelectProps={{ native: true }}
+            disabled={saving}
+            value={form.plan}
+            onChange={(event) => update('plan', event.target.value.toUpperCase())}
+            required
+            fullWidth
+            inputProps={{ 'aria-label': 'Plano' }}
+          >
+            {form.plan && !planChoices.some((p) => p.value === form.plan) && (
+              <option value={form.plan}>{form.plan}</option>
+            )}
+            {planChoices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </TextField>
         </Stack>
-        <TextField label="Fuso horário" value={form.timeZone} onChange={(event) => update('timeZone', event.target.value)} required helperText="Ex.: America/Sao_Paulo" />
+        <TextField
+          label="Fuso horário"
+          select
+          SelectProps={{ native: true }}
+          disabled={saving}
+          value={form.timeZone}
+          onChange={(event) => update('timeZone', event.target.value)}
+          required
+          fullWidth
+          helperText="Selecione a cidade/fuso da organização."
+          inputProps={{ 'aria-label': 'Fuso horário' }}
+        >
+          {form.timeZone && !timeZoneChoices.some((tz) => tz.value === form.timeZone) && (
+            <option value={form.timeZone}>{form.timeZone}</option>
+          )}
+          <optgroup label="Brasil">
+            {timeZoneChoices.filter(({ brazil }) => brazil).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </optgroup>
+          <optgroup label="Outros fusos">
+            {timeZoneChoices.filter(({ brazil }) => !brazil).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </optgroup>
+        </TextField>
         <Button type="submit" variant="contained" disabled={saving} startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <SaveOutlinedIcon />} sx={{ alignSelf: 'flex-start' }}>
           Salvar alterações
         </Button>
@@ -226,13 +303,15 @@ function MembershipOperations({ canInvite, canManage }: { canInvite: boolean; ca
 }
 
 function MembershipDetailPage({ membershipId }: { membershipId: number }) {
-  const { activeOrganization } = useAuth();
+  const { activeOrganization, permissions } = useAuth();
   const { remember } = useOperationalWorkspace();
   const { notify } = useSnackbar();
   const navigate = useNavigate();
   const { state } = useLocation();
   const queryClient = useQueryClient();
   const organizationId = activeOrganization!.organizationId;
+  const canReadRoles = permissions.some((p) => ['organizations:admin', 'roles:grant', 'roles:revoke'].includes(p));
+  const canRevoke = permissions.includes('roles:revoke');
   const path = `/api/v1/organizations/${organizationId}/memberships/${membershipId}`;
   const queryKey = tenantQueryKey(organizationId, 'membership-detail', membershipId);
   const query = useQuery({ queryKey, queryFn: () => api.get<MembershipResponse>(path).then((response) => response.data) });
@@ -269,6 +348,13 @@ function MembershipDetailPage({ membershipId }: { membershipId: number }) {
       </TextField>
       <Button type="submit" variant="contained" disabled={saving || !nextStatus || membership.status === nextStatus} startIcon={<SaveOutlinedIcon />}>Alterar estado</Button>
     </Stack>}
+    {membership && canReadRoles && (
+      <MembershipRoleAssignmentsSection
+        organizationId={organizationId}
+        membershipId={membershipId}
+        canRevoke={canRevoke}
+      />
+    )}
   </RecordDetailPage>;
 }
 
@@ -286,45 +372,198 @@ const roleLabels: Record<(typeof roleCodes)[number], string> = {
   CAIXA_PATIO: 'Caixa do pátio',
 };
 
-function RoleOperations({ canGrant, canRevoke }: { canGrant: boolean; canRevoke: boolean }) {
-  const { activeOrganization } = useAuth();
-  const organizationId = activeOrganization!.organizationId;
-  const [membershipId, setMembershipId] = useState('');
-  const [roleCode, setRoleCode] = useState<(typeof roleCodes)[number]>('OPERADOR');
-  const [assignment, setAssignment] = useState<RoleAssignmentResponse | null>(null);
-  const [assignmentId, setAssignmentId] = useState('');
-  const [assignmentVersion, setAssignmentVersion] = useState('0');
-  const [reason, setReason] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+function roleLabel(code: string): string {
+  return roleLabels[code as keyof typeof roleLabels] ?? code;
+}
 
-  const grant = async () => {
-    setLoading(true);
-    setError(null);
+function roleAssignmentsKey(organizationId: number, membershipId: number) {
+  return tenantQueryKey(organizationId, 'role-assignments', membershipId);
+}
+
+function MembershipRoleAssignmentsSection({
+  organizationId,
+  membershipId,
+  canRevoke,
+}: {
+  organizationId: number;
+  membershipId: number;
+  canRevoke: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const { notify } = useSnackbar();
+  const [revoking, setRevoking] = useState<RoleAssignmentRecord | null>(null);
+  const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const [revokeAlert, setRevokeAlert] = useState<string | null>(null);
+  const [submittingRevoke, setSubmittingRevoke] = useState(false);
+  const revokeFormId = useId();
+
+  const queryKey = roleAssignmentsKey(organizationId, membershipId);
+  const assignmentsQuery = useQuery({
+    queryKey,
+    queryFn: () => api
+      .get<RoleAssignmentRecord[]>(`/api/v1/organizations/${organizationId}/memberships/${membershipId}/role-assignments`)
+      .then((response) => (Array.isArray(response.data) ? response.data : [])),
+  });
+
+  const openRevoke = (item: RoleAssignmentRecord) => {
+    setRevoking(item);
+    setReason('');
+    setReasonError(null);
+    setRevokeAlert(null);
+  };
+
+  const closeRevoke = () => {
+    if (submittingRevoke) return;
+    setRevoking(null);
+  };
+
+  const confirmRevoke = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!revoking || submittingRevoke) return;
+    const cleanReason = reason.trim();
+    if (!cleanReason) {
+      setReasonError('Informe o motivo da revogação.');
+      return;
+    }
+    setSubmittingRevoke(true);
+    setReasonError(null);
+    setRevokeAlert(null);
     try {
-      const response = await api.post<RoleAssignmentResponse>(
-        `/api/v1/organizations/${organizationId}/memberships/${Number(membershipId)}/role-assignments`,
-        { roleCode, validFrom: null, validUntil: null },
+      await api.delete(
+        `/api/v1/organizations/${organizationId}/memberships/${membershipId}/role-assignments/${revoking.id}`,
+        { headers: ifMatchHeaders(revoking.version), data: { reason: cleanReason } },
       );
-      setAssignment(response.data);
-      setAssignmentId(String(response.data.id));
-      setAssignmentVersion(String(response.data.version));
+      setRevoking(null);
+      notify('Atribuição de papel revogada.', 'success');
+      await queryClient.invalidateQueries({ queryKey });
     } catch (cause) {
-      setError(describeError(cause));
+      const fieldErrors = extractApiFieldErrors(cause);
+      if (fieldErrors.reason) setReasonError(fieldErrors.reason);
+      else setRevokeAlert(describeError(cause));
     } finally {
-      setLoading(false);
+      setSubmittingRevoke(false);
     }
   };
 
-  const revoke = async () => {
+  const items = assignmentsQuery.data ?? [];
+  const activeItems = items.filter((item) => !item.revokedAt);
+
+  return (
+    <>
+      <OperationCard
+        title="Papéis atribuídos ao vínculo"
+        description="Atribuições vigentes do usuário selecionado na organização ativa."
+        error={assignmentsQuery.isError ? describeError(assignmentsQuery.error) : null}
+      >
+        {assignmentsQuery.isLoading ? (
+          <CircularProgress size={24} />
+        ) : activeItems.length === 0 ? (
+          <Alert severity="info">Nenhuma atribuição de papel vigente para este vínculo.</Alert>
+        ) : (
+          <Stack spacing={1.5}>
+            {activeItems.map((item) => (
+              <Card key={item.id} variant="outlined">
+                <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1.5}>
+                    <Box>
+                      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                        <Typography variant="subtitle2" fontWeight={700}>{roleLabel(item.roleCode)}</Typography>
+                        <Chip size="small" label={item.roleCode} variant="outlined" />
+                        <Chip size="small" label={`Versão ${item.version}`} />
+                      </Stack>
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                        Concedido em {formatDateTime(item.grantedAt || item.validFrom || '')}
+                        {item.validUntil ? ` · Vigente até ${formatDateTime(item.validUntil)}` : ' · Sem prazo final'}
+                      </Typography>
+                    </Box>
+                    {canRevoke && (
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        size="small"
+                        aria-label={`Revogar ${roleLabel(item.roleCode)}`}
+                        onClick={() => openRevoke(item)}
+                      >
+                        Revogar
+                      </Button>
+                    )}
+                  </Stack>
+                </CardContent>
+              </Card>
+            ))}
+          </Stack>
+        )}
+      </OperationCard>
+      <AppDialog
+        open={!!revoking}
+        onClose={closeRevoke}
+        title="Revogar atribuição"
+        maxWidth="sm"
+        busy={submittingRevoke}
+        actions={(
+          <>
+            <Button variant="outlined" onClick={closeRevoke} disabled={submittingRevoke}>
+              Cancelar
+            </Button>
+            <Button form={revokeFormId} type="submit" color="error" variant="contained" disabled={submittingRevoke || !reason.trim()}>
+              Confirmar revogação
+            </Button>
+          </>
+        )}
+      >
+        <Stack component="form" id={revokeFormId} spacing={2} onSubmit={(e) => void confirmRevoke(e)} noValidate>
+          {revoking && (
+            <Typography variant="body2" color="text.secondary">
+              Papel: <strong>{roleLabel(revoking.roleCode)}</strong> (versão {revoking.version})
+            </Typography>
+          )}
+          {revokeAlert && <Alert severity="error">{revokeAlert}</Alert>}
+          <TextField
+            label="Motivo da revogação"
+            value={reason}
+            onChange={(event) => {
+              setReasonError(null);
+              setReason(event.target.value);
+            }}
+            error={Boolean(reasonError)}
+            helperText={reasonError}
+            inputProps={{ maxLength: 300 }}
+            required
+            multiline
+            minRows={2}
+            fullWidth
+          />
+        </Stack>
+      </AppDialog>
+    </>
+  );
+}
+
+function RoleOperations({ canGrant, canRevoke }: { canGrant: boolean; canRevoke: boolean }) {
+  const { activeOrganization } = useAuth();
+  const queryClient = useQueryClient();
+  const { notify } = useSnackbar();
+  const organizationId = activeOrganization!.organizationId;
+  const [membershipId, setMembershipId] = useState('');
+  const [roleCode, setRoleCode] = useState<(typeof roleCodes)[number]>('OPERADOR');
+  const [assignment, setAssignment] = useState<RoleAssignmentRecord | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const selectedMembershipId = validMembershipId(membershipId) ? Number(membershipId) : null;
+
+  const grant = async () => {
+    if (!selectedMembershipId) return;
     setLoading(true);
     setError(null);
     try {
-      await api.delete(
-        `/api/v1/organizations/${organizationId}/memberships/${Number(membershipId)}/role-assignments/${Number(assignmentId)}`,
-        { headers: ifMatchHeaders(Number(assignmentVersion)), data: { reason: reason.trim() } },
+      const response = await api.post<RoleAssignmentRecord>(
+        `/api/v1/organizations/${organizationId}/memberships/${selectedMembershipId}/role-assignments`,
+        { roleCode, validFrom: null, validUntil: null },
       );
-      setAssignment((current) => current ? { ...current, revokedAt: new Date().toISOString() } : current);
+      setAssignment(response.data);
+      notify('Papel concedido com sucesso.', 'success');
+      await queryClient.invalidateQueries({ queryKey: roleAssignmentsKey(organizationId, selectedMembershipId) });
     } catch (cause) {
       setError(describeError(cause));
     } finally {
@@ -334,33 +573,41 @@ function RoleOperations({ canGrant, canRevoke }: { canGrant: boolean; canRevoke:
 
   return (
     <Stack spacing={2}>
-      <Alert severity="info">
-        O catálogo abaixo apresenta os papéis disponíveis no sistema. A leitura dos papéis já atribuídos ainda não está disponível.
-      </Alert>
+      <OperationCard
+        title="Selecionar vínculo"
+        description="Escolha o vínculo da organização para consultar, conceder ou revogar papéis."
+      >
+        <OperationalReferenceSelect
+          kind="memberships"
+          label="Vínculo"
+          value={membershipId}
+          onChange={(next) => {
+            setMembershipId(next);
+            setAssignment(null);
+            setError(null);
+          }}
+        />
+      </OperationCard>
       {canGrant && <OperationCard
         title="Conceder papel"
         description="A permissão passa a valer na próxima ação do usuário, sem exigir novo login."
         error={error}
         result={assignment ? <ResourceSnapshot data={{ id: assignment.id, membershipId: assignment.membershipId, roleCode: assignment.roleCode, version: assignment.version, revokedAt: assignment.revokedAt }} /> : undefined}
       >
-        <OperationalReferenceSelect kind="memberships" label="Vínculo" value={membershipId} onChange={setMembershipId} />
         <TextField select label="Papel" value={roleCode} onChange={(event) => setRoleCode(event.target.value as (typeof roleCodes)[number])}>
           {roleCodes.map((code) => <MenuItem key={code} value={code}>{roleLabels[code]}</MenuItem>)}
         </TextField>
-        <Button variant="contained" disabled={loading || !membershipId} onClick={() => void grant()} startIcon={loading ? <CircularProgress size={18} color="inherit" /> : <AdminPanelSettingsOutlinedIcon />} sx={{ alignSelf: 'flex-start' }}>
+        <Button variant="contained" disabled={loading || !selectedMembershipId} onClick={() => void grant()} startIcon={loading ? <CircularProgress size={18} color="inherit" /> : <AdminPanelSettingsOutlinedIcon />} sx={{ alignSelf: 'flex-start' }}>
           Conceder papel
         </Button>
       </OperationCard>}
-      {canRevoke && <OperationCard title="Revogar atribuição" description="Informe a atribuição atual e registre o motivo da revogação." error={error}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          <NumberField label="Atribuição" value={assignmentId} min={1} onValueChange={setAssignmentId} required fullWidth />
-          <NumberField label="Revisão da atribuição" value={assignmentVersion} min={0} onValueChange={setAssignmentVersion} required fullWidth />
-        </Stack>
-        <TextField label="Motivo da revogação" value={reason} onChange={(event) => setReason(event.target.value)} inputProps={{ maxLength: 300 }} required multiline minRows={2} />
-        <Button variant="outlined" color="error" disabled={loading || !membershipId || !assignmentId || !reason.trim()} onClick={() => void revoke()}>
-          Revogar atribuição
-        </Button>
-      </OperationCard>}
+      {selectedMembershipId !== null && (
+        <MembershipRoleAssignmentsSection
+          organizationId={organizationId}
+          membershipId={selectedMembershipId}
+          canRevoke={canRevoke}
+        />
+      )}
     </Stack>
   );
 }

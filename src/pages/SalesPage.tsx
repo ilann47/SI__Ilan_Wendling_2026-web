@@ -1,6 +1,7 @@
 import AddShoppingCartOutlinedIcon from '@mui/icons-material/AddShoppingCartOutlined';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import CreditScoreOutlinedIcon from '@mui/icons-material/CreditScoreOutlined';
+import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,6 +36,7 @@ import { RecordDetailPage } from '../components/listing/RecordDetailPage';
 import { useSnackbar } from '../components/SnackbarProvider';
 import { useOperationalWorkspace } from '../workspace/OperationalWorkspaceContext';
 import { formatCurrency, formatStatusLabel } from '../utils/format';
+import { buildQrCodeSvgModel } from '../utils/qrCodeSvg';
 
 interface HoldResponse {
   id: number; eventId: number; parkingProductId: number; quantity: number; channel: string;
@@ -212,7 +214,7 @@ function OrderPanel() {
     {canRead && (
       <OperationCard title="Meus pedidos" description="Pedidos disponíveis para o usuário autenticado." error={orders.isError ? describeError(orders.error) : null}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-          <NumberField label="Evento" value={filters.eventId} min={1} fullWidth onValueChange={(eventId) => changeFilter('evento', eventId)} />
+          <OperationalReferenceSelect kind="events" label="Evento" required={false} value={filters.eventId} onChange={(eventId) => changeFilter('evento', eventId)} />
           <TextField select label="Estado" value={filters.status} onChange={(event) => changeFilter('situacao', event.target.value)} fullWidth><MenuItem value="">Todos</MenuItem>{orderStatuses.map((status) => <MenuItem key={status} value={status}>{formatStatusLabel(status)}</MenuItem>)}</TextField>
           <TextField label="Canal" value={filters.channel} onChange={(event) => changeFilter('canal', event.target.value.toUpperCase())} fullWidth />
         </Stack>
@@ -422,7 +424,44 @@ function CredentialDetailPage({ credentialId }: { credentialId: number }) {
     {error && <Alert severity="error">{error}</Alert>}
     {credential && <ResourceSnapshot data={{ id: credential.id, publicCode: credential.publicCode, eventId: credential.eventId, parkingFacilityId: credential.parkingFacilityId, status: credential.status, preferredMedium: credential.preferredMedium, vehiclePlate: credential.vehiclePlate, validFrom: credential.validFrom, validUntil: credential.validUntil, qrVersion: qr?.representationVersion ?? credential.qrVersion, version: qr?.credentialVersion ?? credential.version }} />}
     {credential?.status && credential.status !== 'BLOQUEADA' && <Button variant="contained" disabled={loading} onClick={() => void generateQr()} startIcon={<QrCode2OutlinedIcon />} sx={{ alignSelf: 'flex-start' }}>Gerar QR</Button>}
-    {credential?.status !== 'BLOQUEADA' && credential && qr && <Alert severity="success" icon={<QrCode2OutlinedIcon />}><Stack spacing={1}><Typography variant="subtitle2">Representação {qr.representationVersion} válida até {new Date(qr.expiresAt).toLocaleString('pt-BR')}</Typography><TextField label="Token QR" type="password" value={qr.token} InputProps={{ readOnly: true }} fullWidth /><Button size="small" startIcon={<ContentCopyOutlinedIcon />} onClick={() => void copyToken()} sx={{ alignSelf: 'flex-start' }}>Copiar token</Button></Stack></Alert>}
+    {credential?.status !== 'BLOQUEADA' && credential && qr && (() => {
+      const qrSvg = buildQrCodeSvgModel(qr.token);
+      return (
+        <Alert severity="success" icon={<QrCode2OutlinedIcon />}>
+          <Stack spacing={1.5}>
+            <Typography variant="subtitle2">Representação {qr.representationVersion} válida até {new Date(qr.expiresAt).toLocaleString('pt-BR')}</Typography>
+            <Box
+              sx={{
+                bgcolor: '#ffffff',
+                p: 1.5,
+                borderRadius: 2,
+                border: '1px solid',
+                borderColor: 'divider',
+                display: 'inline-flex',
+                alignSelf: 'flex-start',
+              }}
+            >
+              <Box
+                component="svg"
+                role="img"
+                aria-label={`QR Code da credencial ${credential.publicCode}`}
+                viewBox={`0 0 ${qrSvg.viewBoxSize} ${qrSvg.viewBoxSize}`}
+                shapeRendering="crispEdges"
+                sx={{ width: 200, height: 200, display: 'block' }}
+              >
+                <rect width={qrSvg.viewBoxSize} height={qrSvg.viewBoxSize} fill="#ffffff" />
+                <path d={qrSvg.pathData} fill="#000000" />
+              </Box>
+            </Box>
+            <TextField label="Token QR" type="password" value={qr.token} InputProps={{ readOnly: true }} fullWidth />
+            <Stack direction="row" spacing={1} flexWrap="wrap">
+              <Button size="small" startIcon={<ContentCopyOutlinedIcon />} onClick={() => void copyToken()}>Copiar token</Button>
+              <Button size="small" variant="outlined" startIcon={<PrintOutlinedIcon />} onClick={() => window.print()}>Imprimir credencial</Button>
+            </Stack>
+          </Stack>
+        </Alert>
+      );
+    })()}
   </RecordDetailPage>;
 }
 

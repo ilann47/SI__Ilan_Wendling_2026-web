@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canOpenHubModule, hubModules, moduleNavItems, resolveHubModule } from './hubModules';
-import { areaMenuFor, visibleProcessGroups } from './areaNavigation';
-import { quickActionsFor } from '../pages/AreaHomePage';
+import { areaMenuFor, areaMenus, visibleProcessGroups } from './areaNavigation';
 
 describe('hub areas navigation', () => {
   it('expõe seis áreas de processo sem Fiscal separado', () => {
@@ -46,8 +45,6 @@ describe('hub areas navigation', () => {
     expect(visibleProcessGroups(operation, ['fiscal:read']).some(({ label }) => label === 'Serviços')).toBe(false);
     expect(visibleProcessGroups(sales, allowed).flatMap(({ items }) => items).map(({ path }) => path))
       .toEqual(['/app/notas-saida', '/app/notas-servico']);
-    expect(quickActionsFor('operacao', ['service_orders:read']).map(({ path }) => path)).toContain('/app/ordens-servico');
-    expect(quickActionsFor('comercial', allowed).map(({ path }) => path)).not.toContain('/app/ordens-servico');
   });
 
   it.each([
@@ -107,11 +104,28 @@ describe('hub areas navigation', () => {
     expect(visible(['operations:checkout'])).toEqual(['/app/patio']);
   });
 
-  it('prioriza o trabalho do dia na área de estoque respeitando permissões', () => {
-    expect(quickActionsFor('estoque', ['stock:read']).map((action) => action.label))
-      .toEqual(['Consultar estoque']);
-    expect(quickActionsFor('estoque', ['fiscal:manage']).map((action) => action.label)).toEqual([]);
-    expect(quickActionsFor('estoque', ['fiscal:manage', 'fiscal:read', 'suppliers:read', 'catalog:read', 'stock:read'])
-      .map((action) => action.label)).toEqual(['Lançar nota de entrada', 'Consultar estoque']);
+  it('exige leitura contextual específica por processo e omite rotas descontinuadas', () => {
+    const allItems = areaMenus.flatMap((menu) => menu.processGroups.flatMap((group) => group.items));
+    const allPaths = allItems.map((item) => item.path);
+    expect(allPaths).not.toContain('/app/vendas-administrativas');
+    expect(allPaths).not.toContain('/app/contas-pagar-avulsas');
+    expect(allPaths).not.toContain('/app/ordens-compra');
+    expect(allPaths).not.toContain('/app/recebimentos');
+
+    const permissionsOf = (label: string) => allItems.find((item) => item.label === label)?.permissions;
+    expect(permissionsOf('Ordens de Serviço')).toEqual(['service_orders:read']);
+    expect(permissionsOf('Formas de Pagamento')).toEqual(['payments:read']);
+    expect(permissionsOf('Condições de Pagamento')).toEqual(['payments:read']);
+    expect(permissionsOf('Clientes')).toEqual(['customers:read']);
+    expect(permissionsOf('Fornecedores')).toEqual(['suppliers:read']);
+    expect(permissionsOf('Transportadoras')).toEqual(['logistics:read']);
+    expect(permissionsOf('Veículos de Frota')).toEqual(['logistics:read']);
+    expect(permissionsOf('Frota (Transp. x Veículo)')).toEqual(['logistics:read']);
+    expect(permissionsOf('Posição de Estoque')).toEqual(['stock:read']);
+    expect(permissionsOf('Cargos')).toEqual(['workforce:read']);
+    expect(permissionsOf('Funcionários')).toEqual(['workforce:read']);
+    for (const label of ['Produtos', 'Serviços', 'Produto x Fornecedor', 'Categorias', 'Marcas', 'Unidades de Medida']) {
+      expect(permissionsOf(label)).toEqual(['catalog:read']);
+    }
   });
 });

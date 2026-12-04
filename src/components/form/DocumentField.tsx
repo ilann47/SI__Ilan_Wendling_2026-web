@@ -28,6 +28,8 @@ const TIPO_MODO: Record<string, DocumentoModo> = { FISICA: 'cpf', JURIDICA: 'cnp
  */
 export function DocumentField({ field, namePrefix = '', dense }: Props) {
   const { control } = useFormContext();
+  const formValues = useWatch({ control }) as Record<string, unknown>;
+  const isDisabled = Boolean(field.disabled || field.disabledWhen?.(formValues));
   const name = `${namePrefix}${field.name}`;
   const tipoName = field.documentTypeFrom
     ? `${namePrefix}${field.documentTypeFrom}`
@@ -48,7 +50,7 @@ export function DocumentField({ field, namePrefix = '', dense }: Props) {
     <Controller
       name={name}
       control={control}
-      rules={{
+      rules={isDisabled ? {} : {
         required: field.required ? 'Campo obrigatório' : false,
         validate: (val) => {
           const d = field.allowAlphanumericCnpj ? normalizaDocumentoFiscal(val ?? '') : soDigitos(val ?? '');
@@ -63,10 +65,10 @@ export function DocumentField({ field, namePrefix = '', dense }: Props) {
       render={({ field: f, fieldState }) => (
         <FormField
           fullWidth
-          size={dense ? 'small' : 'small'}
+          size={dense ? 'small' : 'medium'}
           label={field.label}
           required={field.required}
-          disabled={field.disabled}
+          disabled={isDisabled}
           placeholder={placeholder}
           value={alfanumerico ? mascaraDocumentoFiscal(String(f.value ?? ''), modo) : mascaraDocumento(String(f.value ?? ''), modo)}
           onChange={(e) => {

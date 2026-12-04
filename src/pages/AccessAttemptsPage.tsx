@@ -16,6 +16,8 @@ import {
   TableRow,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
 import ArrowForwardOutlinedIcon from '@mui/icons-material/ArrowForwardOutlined';
@@ -27,6 +29,7 @@ import { PageHeader } from '../components/common/PageHeader';
 import { StatusChip } from '../components/common/StatusChip';
 import { EmptyState } from '../components/listing/EmptyState';
 import { ErrorState } from '../components/listing/ErrorState';
+import { ListingCards } from '../components/listing/ListingCards';
 import { ListingSkeleton } from '../components/listing/ListingSkeleton';
 import { formatDateTime } from '../utils/format';
 import { OperationalReferenceSelect } from '../components/enterprise/OperationalReferenceSelect';
@@ -84,6 +87,8 @@ const operationLabels: Record<AccessAttempt['operation'], string> = {
 
 export function AccessAttemptsPage() {
   const { activeOrganization, permissions } = useAuth();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [draft, setDraft] = useState<Filters>(emptyFilters);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [cursorHistory, setCursorHistory] = useState<(number | null)[]>([null]);
@@ -164,67 +169,77 @@ export function AccessAttemptsPage() {
       ) : (query.data?.items.length === 0 ? (
         <EmptyState title="Nenhuma tentativa encontrada" description="Ajuste os filtros de evento, decisão ou motivo." />
       ) : (
-        <Card>
-          <TableContainer>
-            <Table size="small" aria-label="Tentativas de acesso">
-              <TableHead>
-                <TableRow>
-                  <TableCell>ID</TableCell>
-                  <TableCell>Decisão</TableCell>
-                  <TableCell>Operação</TableCell>
-                  <TableCell>Motivo</TableCell>
-                  <TableCell>Evento / Pátio</TableCell>
-                  <TableCell>Faixa</TableCell>
-                  <TableCell>Credencial</TableCell>
-                  <TableCell>Decidida em</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {(query.data?.items ?? []).map((attempt) => (
-                  <TableRow key={attempt.id} hover>
-                    <TableCell>{attempt.id}</TableCell>
-                    <TableCell><StatusChip status={attempt.decision} /></TableCell>
-                    <TableCell>{operationLabels[attempt.operation]}</TableCell>
-                    <TableCell>{accessReasonLabel(attempt.reasonCode)}</TableCell>
-                    <TableCell>{attempt.eventId} / {attempt.parkingFacilityId}</TableCell>
-                    <TableCell>{attempt.lane}</TableCell>
-                    <TableCell>{attempt.credentialId ?? '—'}</TableCell>
-                    <TableCell>{formatDateTime(attempt.decidedAt)}</TableCell>
-                  </TableRow>
-                ))}
-                {query.data?.items.length === 0 && (
+        <>
+          {isMobile && (
+            <ListingCards
+              rows={query.data?.items ?? []}
+              getKey={(attempt) => attempt.id}
+              getTitle={(attempt) => `${operationLabels[attempt.operation]} · #${attempt.id}`}
+              getFields={(attempt) => [
+                { label: 'Decisão', value: <StatusChip status={attempt.decision} /> },
+                { label: 'Motivo', value: accessReasonLabel(attempt.reasonCode) },
+                { label: 'Evento / Pátio', value: `${attempt.eventId} / ${attempt.parkingFacilityId}` },
+                { label: 'Faixa', value: attempt.lane },
+                { label: 'Credencial', value: attempt.credentialId ?? '—' },
+                { label: 'Decidida em', value: formatDateTime(attempt.decidedAt) },
+              ]}
+            />
+          )}
+          <Card sx={{ display: { xs: 'none', md: 'block' } }}>
+            <TableContainer>
+              <Table size="small" aria-label="Tentativas de acesso">
+                <TableHead>
                   <TableRow>
-                    <TableCell colSpan={8} align="center">
-                      <Typography color="text.secondary" sx={{ py: 3 }}>
-                        Nenhuma tentativa encontrada.
-                      </Typography>
-                    </TableCell>
+                    <TableCell>ID</TableCell>
+                    <TableCell>Decisão</TableCell>
+                    <TableCell>Operação</TableCell>
+                    <TableCell>Motivo</TableCell>
+                    <TableCell>Evento / Pátio</TableCell>
+                    <TableCell>Faixa</TableCell>
+                    <TableCell>Credencial</TableCell>
+                    <TableCell>Decidida em</TableCell>
                   </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </TableContainer>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 2 }}>
-            <Button
-              startIcon={<ArrowBackOutlinedIcon />}
-              disabled={cursorHistory.length === 1 || query.isFetching}
-              onClick={() => setCursorHistory((history) => history.slice(0, -1))}
-            >
-              Anterior
-            </Button>
-            <Typography variant="body2" color="text.secondary">
-              {query.isFetching ? 'Atualizando…' : `${query.data?.items.length ?? 0} registros nesta página`}
-            </Typography>
-            <Button
-              endIcon={<ArrowForwardOutlinedIcon />}
-              disabled={!query.data?.hasMore || !query.data.nextCursor || query.isFetching}
-              onClick={() => query.data?.nextCursor
-                && setCursorHistory((history) => [...history, query.data!.nextCursor!])}
-            >
-              Próxima
-            </Button>
-          </Stack>
-        </Card>
+                </TableHead>
+                <TableBody>
+                  {(query.data?.items ?? []).map((attempt) => (
+                    <TableRow key={attempt.id} hover>
+                      <TableCell>{attempt.id}</TableCell>
+                      <TableCell><StatusChip status={attempt.decision} /></TableCell>
+                      <TableCell>{operationLabels[attempt.operation]}</TableCell>
+                      <TableCell>{accessReasonLabel(attempt.reasonCode)}</TableCell>
+                      <TableCell>{attempt.eventId} / {attempt.parkingFacilityId}</TableCell>
+                      <TableCell>{attempt.lane}</TableCell>
+                      <TableCell>{attempt.credentialId ?? '—'}</TableCell>
+                      <TableCell>{formatDateTime(attempt.decidedAt)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Card>
+          <Card sx={{ mt: { xs: 2, md: 0 }, borderTopLeftRadius: { md: 0 }, borderTopRightRadius: { md: 0 } }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 2 }}>
+              <Button
+                startIcon={<ArrowBackOutlinedIcon />}
+                disabled={cursorHistory.length === 1 || query.isFetching}
+                onClick={() => setCursorHistory((history) => history.slice(0, -1))}
+              >
+                Anterior
+              </Button>
+              <Typography variant="body2" color="text.secondary">
+                {query.isFetching ? 'Atualizando…' : `${query.data?.items.length ?? 0} registros nesta página`}
+              </Typography>
+              <Button
+                endIcon={<ArrowForwardOutlinedIcon />}
+                disabled={!query.data?.hasMore || !query.data.nextCursor || query.isFetching}
+                onClick={() => query.data?.nextCursor
+                  && setCursorHistory((history) => [...history, query.data!.nextCursor!])}
+              >
+                Próxima
+              </Button>
+            </Stack>
+          </Card>
+        </>
       ))}
     </Box>
   );

@@ -31,6 +31,7 @@ export function ContextSelector() {
       <ButtonBase
         aria-label="Contexto operacional"
         aria-haspopup="true"
+        aria-expanded={Boolean(anchor)}
         onClick={(eventClick) => setAnchor(eventClick.currentTarget)}
         sx={(theme) => ({
           maxWidth: { xs: '100%', sm: 320, md: 420 },

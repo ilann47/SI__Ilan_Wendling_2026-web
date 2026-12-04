@@ -1,4 +1,10 @@
 import { type ResourceConfig } from '../components/crud/resourceConfig';
+import {
+  validateDateNotBefore,
+  validateOptionalCep,
+  validateOptionalEmail,
+  validateOptionalPhone,
+} from '../utils/formValidation';
 import { cols } from './columns';
 import { estadoCivilOptions, perfilOptions, sexoOptions, tipoPessoaOptions } from './options';
 
@@ -81,8 +87,24 @@ export const funcionariosConfig: ResourceConfig = {
     { name: 'dataNascimento', label: 'Nascimento', type: 'date', cols: 4 },
     { name: 'sexo', label: 'Sexo', type: 'select', cols: 4, options: sexoOptions },
     { name: 'estadoCivil', label: 'Estado civil', type: 'select', cols: 4, options: estadoCivilOptions },
-    { name: 'telefone', label: 'Telefone', type: 'text', cols: 4 },
-    { name: 'email', label: 'E-mail', type: 'text', cols: 8 },
+    {
+      name: 'telefone',
+      label: 'Telefone',
+      type: 'text',
+      inputMode: 'tel',
+      contactMask: 'telefone-br',
+      cols: 4,
+      validate: validateOptionalPhone,
+    },
+    {
+      name: 'email',
+      label: 'E-mail',
+      type: 'text',
+      inputMode: 'email',
+      maxLength: 120,
+      cols: 8,
+      validate: validateOptionalEmail,
+    },
     {
       name: 'cargoId',
       label: 'Cargo',
@@ -94,13 +116,28 @@ export const funcionariosConfig: ResourceConfig = {
     { name: 'cnh', label: 'CNH', type: 'text', cols: 4 },
     { name: 'dataValidadeCnh', label: 'Validade CNH', type: 'date', cols: 4 },
     { name: 'dataAdmissao', label: 'Admissão', type: 'date', cols: 4 },
-    { name: 'dataDemissao', label: 'Demissão', type: 'date', cols: 4 },
+    {
+      name: 'dataDemissao',
+      label: 'Demissão',
+      type: 'date',
+      cols: 4,
+      dependsOn: ['dataAdmissao'],
+      validate: validateDateNotBefore('dataAdmissao', 'A demissão não pode ser anterior à admissão.'),
+    },
     { name: 'salario', label: 'Salário', type: 'money', cols: 4 },
     { name: 'endereco', label: 'Endereço', type: 'text', cols: 6 },
     { name: 'numero', label: 'Número', type: 'text', cols: 2 },
     { name: 'complemento', label: 'Complemento', type: 'text', cols: 4 },
     { name: 'bairro', label: 'Bairro', type: 'text', cols: 4 },
-    { name: 'cep', label: 'CEP', type: 'text', cols: 4 },
+    {
+      name: 'cep',
+      label: 'CEP',
+      type: 'text',
+      inputMode: 'numeric',
+      contactMask: 'cep-br',
+      cols: 4,
+      validate: validateOptionalCep,
+    },
     {
       name: 'cidadeId',
       label: 'Cidade',
@@ -133,17 +170,27 @@ export const usuariosConfig: ResourceConfig = {
   ],
   fields: [
     { name: 'nome', label: 'Nome', type: 'text', required: true, cols: 6 },
-    { name: 'login', label: 'Login', type: 'text', required: true, cols: 3 },
+    { name: 'login', label: 'Login', type: 'text', required: true, preserveCase: true, cols: 3 },
     { name: 'perfil', label: 'Perfil', type: 'select', cols: 3, options: perfilOptions, defaultValue: 'OPERADOR' },
     {
       name: 'senha',
       label: 'Senha',
       type: 'password',
       required: true,
+      requiredOnCreateOnly: true,
       cols: 6,
-      helperText: 'Informe a senha (obrigatória também na edição).',
+      helperText: 'Mínimo de 6 caracteres.',
+      editHelperText: 'Deixe em branco para manter a senha atual',
     },
-    { name: 'email', label: 'E-mail', type: 'text', cols: 6 },
+    {
+      name: 'email',
+      label: 'E-mail',
+      type: 'text',
+      inputMode: 'email',
+      maxLength: 120,
+      cols: 6,
+      validate: validateOptionalEmail,
+    },
     {
       name: 'funcionarioId',
       label: 'Funcionário',
@@ -151,6 +198,7 @@ export const usuariosConfig: ResourceConfig = {
       cols: 6,
       reference: { basePath: '/api/funcionarios', labelField: 'nome' },
     },
+    { name: 'ativo', label: 'Ativo', type: 'switch', cols: 6 },
   ],
 };
 

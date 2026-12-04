@@ -102,6 +102,14 @@ export function humanizeField(name: string): string {
     veiculoPlaca: 'Veículo',
     valorMensal: 'Mensalidade',
     limiteCredito: 'Limite de crédito',
+    quantidade: 'Saldo em estoque',
+    quantidadeMinima: 'Estoque mínimo',
+    codigoBarras: 'Código de barras',
+    valorCompra: 'Preço de compra',
+    valorVenda: 'Valor de venda',
+    custo: 'Custo médio',
+    percentualLucro: 'Margem de lucro',
+    unidadeMedidaSigla: 'Unidade de medida',
     estadoCivil: 'Estado civil',
     endereco: 'Endereço',
     cep: 'CEP',
@@ -168,7 +176,7 @@ export function buildDetailSections(row: Record<string, unknown>): DetailSection
   for (const name of Object.keys(row)) {
     if (!name.endsWith('Id')) continue;
     const prefix = name.slice(0, -2);
-    const readableField = [`${prefix}Nome`, `${prefix}Descricao`, `${prefix}Numero`, `${prefix}Placa`]
+    const readableField = [`${prefix}Nome`, `${prefix}Descricao`, `${prefix}Numero`, `${prefix}Placa`, `${prefix}Sigla`, `${prefix}Codigo`]
       .find((candidate) => candidate in row && isFilled(row[candidate]));
     if (readableField) used.add(name);
   }

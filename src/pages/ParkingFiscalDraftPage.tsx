@@ -14,6 +14,7 @@ import { FiscalPayerFields } from '../features/fiscal/FiscalPayerFields';
 import { EMPTY_FISCAL_PAYER, fiscalPayerPayload, type FiscalPayer } from '../features/fiscal/payer';
 import { serviceNoteListHref } from '../features/fiscal/serviceNoteNavigation';
 import { currency } from '../features/patio/operation';
+import { mascaraDocumentoFiscal } from '../utils/documento';
 import { formatDateTime, formatStatusLabel } from '../utils/format';
 
 const pending = 'PENDENTE_EMISSAO';
@@ -128,7 +129,7 @@ function ParkingFiscalDraft({ org, id, permissions }: { org: number; id: number;
           ? <>
             <Chip label="Tomador identificado" size="small" sx={{ my: 1 }} />
             <Typography sx={{ overflowWrap: 'anywhere' }}>{draft.tomador.nome}</Typography>
-            <Typography variant="body2" color="text.secondary">{draft.tomador.documento}</Typography>
+            <Typography variant="body2" color="text.secondary">{mascaraDocumentoFiscal(draft.tomador.documento)}</Typography>
           </>
           : <Typography color="text.secondary">Tomador não informado</Typography>}
       </Box>

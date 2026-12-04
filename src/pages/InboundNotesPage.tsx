@@ -7,6 +7,8 @@ import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import { useTheme } from '@mui/material/styles';
 import type { GridColDef, GridPaginationModel } from '@mui/x-data-grid';
 import { OperationalDataGrid } from '../components/listing/OperationalDataGrid';
+import { ListSort } from '../components/listing/ListViewControls';
+import { formatSortModel, parseSortParam } from '../components/crud/CrudResourcePage';
 import { ptBR } from '@mui/x-data-grid/locales';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -36,6 +38,21 @@ import type { NotaEntradaResponse } from '../types';
 import { formatCurrencyMicros, formatDate } from '../utils/format';
 
 const gridLocale = ptBR.components.MuiDataGrid.defaultProps.localeText;
+
+const inboundSortOptions = [
+  { value: 'dataEmissao,desc', label: 'Emissão mais recente' },
+  { value: 'dataEmissao,asc', label: 'Emissão mais antiga' },
+  { value: 'numero,asc', label: 'Número (crescente)' },
+  { value: 'numero,desc', label: 'Número (decrescente)' },
+  { value: 'valorTotal,desc', label: 'Maior valor' },
+  { value: 'valorTotal,asc', label: 'Menor valor' },
+  { value: 'serie,asc', label: 'Série (crescente)' },
+  { value: 'serie,desc', label: 'Série (decrescente)' },
+  { value: 'modelo,asc', label: 'Modelo (crescente)' },
+  { value: 'modelo,desc', label: 'Modelo (decrescente)' },
+  { value: 'situacao,asc', label: 'Situação (crescente)' },
+  { value: 'situacao,desc', label: 'Situação (decrescente)' },
+] as const;
 
 const situacaoFilter: FilterConfig = {
   name: 'situacao',
@@ -67,6 +84,8 @@ export function InboundNotesPage() {
 
   const [pagination, setPagination] = useState<GridPaginationModel>({ page: 0, pageSize: 10 });
   const [params, setParams] = useSearchParams();
+  const sort = inboundSortOptions.find((opt) => opt.value === params.get('sort'))?.value ?? 'dataEmissao,desc';
+  const sortModel = useMemo(() => parseSortParam(sort), [sort]);
   const [search, setSearch] = useState(params.get('numero') ?? '');
   const [debouncedSearch, setDebouncedSearch] = useState(params.get('numero') ?? '');
   const [filters, setFilters] = useState<Record<string, unknown>>({ situacao: params.get('situacao') ?? '', fornecedorId: params.get('fornecedorId') ?? '' });
@@ -90,12 +109,12 @@ export function InboundNotesPage() {
 
   const list = useQuery({
     queryKey: organizationId
-      ? key(organizationId, 'list', pagination, queryFilters)
+      ? key(organizationId, 'list', pagination, queryFilters, sort)
       : ['notas-entrada'],
     queryFn: () => inboundNotesApi.list({
       page: pagination.page,
       size: pagination.pageSize,
-      sort: 'dataEmissao,desc',
+      sort,
       ...queryFilters,
     }),
     enabled: !!organizationId && canRead,
@@ -184,7 +203,7 @@ export function InboundNotesPage() {
     { field: 'numero', headerName: 'Número', width: 120 },
     { field: 'serie', headerName: 'Série', width: 85 },
     { field: 'modelo', headerName: 'Modelo', width: 90 },
-    { field: 'fornecedorNome', headerName: 'Fornecedor', flex: 1, minWidth: 160 },
+    { field: 'fornecedorNome', headerName: 'Fornecedor', flex: 1, minWidth: 160, sortable: false },
     {
       field: 'dataEmissao',
       headerName: 'Emissão',
@@ -227,6 +246,16 @@ export function InboundNotesPage() {
     { name: 'fornecedorId', label: 'Fornecedor', type: 'select', options: [{ value: String(filters.fornecedorId ?? ''), label: 'Selecionado no filtro' }] },
   ];
 
+  const changeSort = (nextSort: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (nextSort && nextSort !== 'dataEmissao,desc') next.set('sort', nextSort);
+      else next.delete('sort');
+      return next;
+    }, { replace: true });
+    setPagination((current) => ({ ...current, page: 0 }));
+  };
+
   return (
     <Box>
       <PageHeader
@@ -250,6 +279,7 @@ export function InboundNotesPage() {
           setParams((current) => { const next = new URLSearchParams(current); if (value.trim()) next.set('numero', value.trim()); else next.delete('numero'); return next; }, { replace: true });
           setPagination((current) => ({ ...current, page: 0 }));
         }}
+        sortControl={<ListSort options={inboundSortOptions} value={sort} onChange={changeSort} />}
         filterForm={(
           <FilterBar
             filters={[situacaoFilter, ...(permissions.includes('suppliers:read') ? [{ name: 'fornecedorId', label: 'Fornecedor', type: 'reference' as const, reference: { basePath: '/api/fornecedores', labelField: 'nome' } }] : [])]}
@@ -315,6 +345,9 @@ export function InboundNotesPage() {
               localeText={gridLocale}
               rowCount={list.data?.totalElements ?? 0}
               paginationMode="server"
+              sortingMode="server"
+              sortModel={sortModel}
+              onSortModelChange={(model) => changeSort(formatSortModel(model, 'dataEmissao,desc') ?? 'dataEmissao,desc')}
               paginationModel={pagination}
               onPaginationModelChange={setPagination}
               pageSizeOptions={[10, 25, 50]}

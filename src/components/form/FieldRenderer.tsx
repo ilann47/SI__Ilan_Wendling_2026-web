@@ -11,7 +11,7 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs from 'dayjs';
 import type { FieldConfig } from './fieldConfig';
 import { ReferenceSelect } from './ReferenceSelect';
-import { InboundNoteCostsSummary, SubItemsEditor } from './SubItemsEditor';
+import { SubItemsEditor } from './SubItemsEditor';
 import { DocumentField } from './DocumentField';
 import { normalizeNumericInput } from './NumberField';
 import { applyContactMask } from './contactMask';
@@ -29,7 +29,17 @@ const NUMERIC: FieldConfig['type'][] = ['number', 'integer', 'money', 'percent']
 export { normalizeNumericInput } from './NumberField';
 
 export function FieldRenderer({ field, namePrefix = '', dense }: Props) {
-  const { clearErrors, control, setError, setValue } = useFormContext();
+  const { clearErrors, control, getValues, setError, setValue } = useFormContext();
+  const notifyValueChange = (nextValue: unknown) => {
+    field.onValueChange?.(
+      nextValue,
+      {
+        getValues: (target) => getValues(target),
+        setValue: (target, val) => setValue(target, val, { shouldDirty: true, shouldValidate: true }),
+      },
+      namePrefix,
+    );
+  };
   const formValues = useWatch({ control }) as Record<string, unknown>;
   const disabled = field.disabled || field.disabledWhen?.(formValues);
   const name = `${namePrefix}${field.name}`;
@@ -82,12 +92,7 @@ export function FieldRenderer({ field, namePrefix = '', dense }: Props) {
   }
 
   if (field.type === 'subitems' && field.subFields) {
-    return <SubItemsEditor name={name} label={field.label} subFields={field.subFields}
-      summary={field.subItemsSummary} disabled={disabled} />;
-  }
-
-  if (field.type === 'subitems-summary' && field.subItemsSummary === 'inbound-note-costs') {
-    return <InboundNoteCostsSummary />;
+    return <SubItemsEditor name={name} label={field.label} subFields={field.subFields} disabled={disabled} />;
   }
 
   if (field.type === 'document') {
@@ -151,6 +156,8 @@ export function FieldRenderer({ field, namePrefix = '', dense }: Props) {
   }
 
   if (field.type === 'date') {
+    const rawMinDate = field.minDateField ? formValues[`${namePrefix}${field.minDateField}`] : undefined;
+    const minDate = typeof rawMinDate === 'string' && rawMinDate ? dayjs(rawMinDate) : undefined;
     return (
       <Controller
         name={name}
@@ -160,6 +167,7 @@ export function FieldRenderer({ field, namePrefix = '', dense }: Props) {
           <DatePicker
             disabled={disabled}
             disableFuture={field.disableFuture}
+            minDate={minDate && minDate.isValid() ? minDate : undefined}
             label={field.label}
             value={f.value ? dayjs(f.value) : null}
             onChange={(d) => f.onChange(d && d.isValid() ? d.format('YYYY-MM-DD') : undefined)}
@@ -218,8 +226,11 @@ export function FieldRenderer({ field, namePrefix = '', dense }: Props) {
   }
 
   // Cadastro em CAIXA ALTA: campos de texto viram maiúsculo ao digitar.
-  // Exceção: senha (type 'password', quebraria o login) e e-mail.
-  const upper = (field.type === 'text' || field.type === 'textarea') && field.name !== 'email';
+  // Exceção: senha (type 'password'), e-mail, login e campos com preserveCase.
+  const upper = (field.type === 'text' || field.type === 'textarea')
+    && field.name !== 'email'
+    && field.name !== 'login'
+    && !field.preserveCase;
 
   return (
     <Controller
@@ -240,6 +251,11 @@ export function FieldRenderer({ field, namePrefix = '', dense }: Props) {
           onFocus={(event) => {
             if (isNumeric && (f.value === 0 || f.value === '0')) event.target.select();
           }}
+          onWheel={(event) => {
+            if (isNumeric && document.activeElement === event.target) {
+              (event.target as HTMLElement).blur();
+            }
+          }}
           onKeyDown={(event) => {
             if (!isNumeric) return;
             if (['e', 'E', '+'].includes(event.key)
@@ -254,14 +270,26 @@ export function FieldRenderer({ field, namePrefix = '', dense }: Props) {
               const formatted = applyContactMask(e.target, field.contactMask, previous);
               if (formatted !== previous) f.onChange(formatted);
             } else if (isNumeric) {
+              if (v === '' && (e.target as HTMLInputElement).validity?.badInput) {
+                setError(name, {
+                  type: 'validate',
+                  message: 'Valor numérico incompleto ou separador inválido (use vírgula para decimais ou informe apenas o inteiro, ex.: 1).',
+                });
+                return;
+              }
               if (v.startsWith('-') && minimum !== undefined && minimum >= 0) {
                 setError(name, { type: 'min', message: `O valor mínimo é ${minimum}.` });
                 return;
               }
               clearErrors(name);
-              f.onChange(v === '' ? undefined : normalizeNumericInput(v));
+              const normalized = v === '' ? undefined : normalizeNumericInput(v);
+              f.onChange(normalized);
+              notifyValueChange(normalized);
+            } else {
+              const nextText = upper ? v.toUpperCase() : v;
+              f.onChange(nextText);
+              notifyValueChange(nextText);
             }
-            else f.onChange(upper ? v.toUpperCase() : v);
           }}
           inputProps={{
             ...(isNumeric ? {

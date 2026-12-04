@@ -6,6 +6,7 @@ import { useTheme } from '@mui/material/styles';
 import {
   type GridColDef,
   type GridPaginationModel,
+  type GridSortModel,
 } from '@mui/x-data-grid';
 import { ptBR } from '@mui/x-data-grid/locales';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,9 +32,11 @@ import { EmptyState, EmptyStateAction } from '../listing/EmptyState';
 import { ErrorState } from '../listing/ErrorState';
 import { ListingCards } from '../listing/ListingCards';
 import { ListingSkeleton } from '../listing/ListingSkeleton';
+import { ListSort } from '../listing/ListViewControls';
 import { OperationalDataGrid } from '../listing/OperationalDataGrid';
 import { ListingToolbar } from '../listing/ListingToolbar';
 import { countAppliedFilters, formatDetailValue, primarySearchFilter } from '../listing/listingUtils';
+import type { ListSortOption } from '../listing/useListView';
 import { PrimaryButton } from '../listing/PrimaryButton';
 import { ResourceDetailBody } from '../listing/ResourceDetailBody';
 import { DocumentOriginLinks } from '../listing/DocumentOriginLinks';
@@ -61,6 +64,40 @@ export function operationalColumns(columns: GridColDef[]): GridColDef[] {
 
 export function operationalFilters(filters: FilterConfig[]): FilterConfig[] {
   return filters.filter((filter) => filter.name !== 'id');
+}
+
+export function parseSortParam(sort?: string): GridSortModel {
+  if (!sort) return [];
+  const [field, direction] = sort.split(',');
+  if (!field || (direction !== 'asc' && direction !== 'desc')) return [];
+  return [{ field, sort: direction }];
+}
+
+export function formatSortModel(model: GridSortModel, fallback?: string): string | undefined {
+  const first = model[0];
+  if (first?.field && (first.sort === 'asc' || first.sort === 'desc')) {
+    return `${first.field},${first.sort}`;
+  }
+  return fallback;
+}
+
+export function buildSortOptions(columns: GridColDef[], defaultSort?: string): ListSortOption[] {
+  const sortable = operationalColumns(columns).filter(
+    (column) => column.sortable !== false && column.field !== '__actions',
+  );
+  if (sortable.length === 0) return [];
+  const options: ListSortOption[] = [];
+  for (const column of sortable) {
+    const label = String(column.headerName ?? column.field);
+    options.push(
+      { value: `${column.field},asc`, label: `${label} (crescente)` },
+      { value: `${column.field},desc`, label: `${label} (decrescente)` },
+    );
+  }
+  if (defaultSort && !options.some((opt) => opt.value === defaultSort)) {
+    options.unshift({ value: defaultSort, label: 'Ordenação padrão' });
+  }
+  return options;
 }
 
 function pageVazia(size: number): Page<ResourceRow> {
@@ -129,6 +166,7 @@ export function CrudResourcePage({ config, onOpenDetail, afterListHeader }: {
   }, [config.filters, filterSearch]);
 
   const [pagination, setPagination] = useState<GridPaginationModel>({ page: 0, pageSize: 10 });
+  const [customSort, setCustomSort] = useState<string | undefined>(undefined);
   const [filters, setFilters] = useState<Record<string, unknown>>(initialFilters);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -186,10 +224,17 @@ export function CrudResourcePage({ config, onOpenDetail, afterListHeader }: {
     return next;
   }, [debouncedSearch, filters, searchFilter]);
 
+  const sortOptions = useMemo(
+    () => buildSortOptions(config.columns, config.defaultSort),
+    [config.columns, config.defaultSort],
+  );
+  const effectiveSort = customSort ?? config.defaultSort ?? sortOptions[0]?.value;
+  const sortModel = useMemo(() => parseSortParam(effectiveSort), [effectiveSort]);
+
   const params: PageParams = {
     page: pagination.page,
     size: pagination.pageSize,
-    ...(config.defaultSort ? { sort: config.defaultSort } : {}),
+    ...(effectiveSort ? { sort: effectiveSort } : {}),
     ...queryFilters,
   };
 
@@ -204,6 +249,7 @@ export function CrudResourcePage({ config, onOpenDetail, afterListHeader }: {
       config.basePath,
       pagination,
       queryFilters,
+      ...(customSort ? [customSort] : []),
     ),
     queryFn: async (): Promise<Page<ResourceRow>> => {
       if (buscaId !== null) {
@@ -455,6 +501,7 @@ export function CrudResourcePage({ config, onOpenDetail, afterListHeader }: {
       title={editing ? `Editar ${config.singular}` : newResourceLabel(config)}
       fields={config.fields} initialValues={initialValues} submitting={saveMutation.isPending}
       error={editConflict ?? (saveMutation.error ? describeError(saveMutation.error) : null)}
+      apiError={saveMutation.error}
       onReload={config.optimisticLocking && editing && editConflict ? () => void reloadEditing() : undefined}
       reloading={reloadingEdit} resetKey={formRevision} onClose={close}
       onSubmit={saveMutation.mutateAsync}
@@ -486,6 +533,16 @@ export function CrudResourcePage({ config, onOpenDetail, afterListHeader }: {
           setSearch(value);
           setPagination((current) => ({ ...current, page: 0 }));
         }}
+        sortControl={sortOptions.length > 0 && effectiveSort ? (
+          <ListSort
+            options={sortOptions}
+            value={effectiveSort}
+            onChange={(nextSort) => {
+              setCustomSort(nextSort === config.defaultSort ? undefined : nextSort);
+              setPagination((current) => ({ ...current, page: 0 }));
+            }}
+          />
+        ) : undefined}
         filterForm={<FilterBar filters={advancedFilters} values={filters} onChange={(value) => {
           setFilters(value);
           setPagination((current) => ({ ...current, page: 0 }));
@@ -539,6 +596,12 @@ export function CrudResourcePage({ config, onOpenDetail, afterListHeader }: {
               rowCount={listQuery.data?.totalElements ?? 0}
               paginationMode="server"
               sortingMode="server"
+              sortModel={sortModel}
+              onSortModelChange={(model) => {
+                const next = formatSortModel(model, config.defaultSort);
+                setCustomSort(next === config.defaultSort ? undefined : next);
+                setPagination((current) => ({ ...current, page: 0 }));
+              }}
               paginationModel={pagination}
               onPaginationModelChange={setPagination}
               pageSizeOptions={[10, 25, 50]}

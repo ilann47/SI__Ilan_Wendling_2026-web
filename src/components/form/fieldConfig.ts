@@ -14,8 +14,7 @@ export type FieldType =
   | 'password'
   | 'document'
   | 'section'
-  | 'subitems'
-  | 'subitems-summary';
+  | 'subitems';
 
 export interface SelectOption {
   value: string;
@@ -57,15 +56,19 @@ export interface FieldConfig {
   options?: SelectOption[];
   reference?: ReferenceConfig;
   subFields?: FieldConfig[];
-  /** Resumo especializado exibido abaixo de uma coleção de itens. */
-  subItemsSummary?: 'inbound-note-costs';
   helperText?: string;
+  /** Texto auxiliar exibido especificamente durante a edição de registros existentes. */
+  editHelperText?: string;
   defaultValue?: unknown;
   disabled?: boolean;
   /** Bloqueio calculado a partir dos valores atuais do formulario. */
   disabledWhen?: (values: Record<string, unknown>) => boolean;
   /** Mantem o campo editavel na criacao e bloqueia sua troca em registros existentes. */
   disabledOnEdit?: boolean;
+  /** Exige preenchimento apenas na criação, tornando o campo opcional na edição. */
+  requiredOnCreateOnly?: boolean;
+  /** Preserva maiúsculas e minúsculas originais sem converter para CAIXA ALTA. */
+  preserveCase?: boolean;
   step?: number;
   /** Limites numéricos. Campos numéricos são não negativos por padrão. */
   min?: number;
@@ -78,6 +81,8 @@ export interface FieldConfig {
   contactMask?: ContactMask;
   /** No calendário, impede selecionar datas posteriores a hoje. */
   disableFuture?: boolean;
+  /** No calendário, impede selecionar datas anteriores ao valor de outro campo de data do formulário. */
+  minDateField?: string;
   /** Validação contextual que pode comparar o campo com outros valores do formulário. */
   validate?: (
     value: unknown,
@@ -86,6 +91,15 @@ export interface FieldConfig {
   ) => true | string;
   /** Campos irmãos que devem disparar novamente a validação contextual. */
   dependsOn?: string[];
+  /** Reação ao alterar manualmente o campo para sincronizar campos derivados irmãos. */
+  onValueChange?: (
+    value: unknown,
+    helpers: {
+      getValues: (name: string) => unknown;
+      setValue: (name: string, value: unknown) => void;
+    },
+    namePrefix: string,
+  ) => void;
   /** Para type 'document': modo fixo de mascara/validacao. Default 'auto'. */
   documentMode?: 'cpf' | 'cnpj' | 'auto';
   /** Para type 'document': nome do campo irmao (ex.: 'tipo') que define CPF/CNPJ. */

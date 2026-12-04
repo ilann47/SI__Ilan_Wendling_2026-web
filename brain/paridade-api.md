@@ -10,13 +10,13 @@ enterprise executáveis expostos pelos controllers atuais.
 ## Contexto
 
 A matriz foi confrontada com os controllers Java e com as chamadas Axios do
-frontend. Ela cobre 46 operações: login e as 45 operações `/api/v1`. Os
-controllers legados `/api/*` permanecem acessíveis no shell por compatibilidade
-funcional com a aplicação anterior. Pagamentos V38, Clientes V40,
-Transportadoras V41, Frota V48, Fornecedores V42, Cargos V43 e Funcionários já
-carregam escopo organizacional; os demais contratos legados ainda não. A matriz
-registra separadamente cobertura funcional e cobertura tenant-aware durante a
-migração descrita em [[unificacao-multitenant]].
+frontend. Ela cobre login, troca de senha própria e as operações `/api/v1` (incluindo
+listagem de atribuições de papel por vínculo). Os contratos preservados em `/api/*`
+(Pagamentos V38, Clientes V40, Transportadoras V41, Fornecedores V42, Cargos V43,
+Funcionários, Frota V48, Catálogo V50-V53, Estoque V54, Notas de Entrada e Contas a
+Pagar V55, Notas de Saída e Contas a Receber V56, Notas de Serviço V57, Ordens de
+Serviço e Pátio) já operam com isolamento organizacional via JWT contextual; apenas
+cadastros globais de plataforma (Geografia e Usuários) permanecem fora de tenant.
 
 ## Fluxo (camadas da arquitetura)
 
@@ -33,14 +33,16 @@ controller + PreAuthorize -> rota/comando da UI -> cliente HTTP -> resposta real
 | 3 | `GET /api/v1/me/organizations` | identidade autenticada | Descoberta/seletor | Integrada |
 | 4 | `POST /api/v1/me/active-organization` | Membership ativa | Seletor/troca de tenant | Integrada |
 | 5 | `GET /api/v1/me/permissions` | contexto ativo | AuthContext/shell | Integrada |
-| 6 | `POST /api/v1/organizations` | ADMIN de plataforma | Acesso não provisionado | Integrada |
+| 5b | `POST /api/v1/me/password` | identidade autenticada | Menu Minha Conta (`Alterar senha`) | Integrada |
+| 6 | `POST /api/v1/organizations` | usuário autenticado | Seleção/criação de organização (`OrganizationForm`) | Integrada |
 | 7 | `GET /api/v1/organizations/{id}` | leitura da organização | Administração | Integrada |
 | 8 | `PATCH /api/v1/organizations/{id}` | `organizations:admin` | Administração | Integrada com `If-Match` |
 | 9 | `POST /api/v1/organizations/{id}/memberships` | provisionamento/`users:invite` | Administração | Integrada |
-| 10 | `GET /api/v1/organizations/{id}/memberships/{membershipId}` | `organizations:admin` | Administração | Integrada por ID |
+| 10 | `GET /api/v1/organizations/{id}/memberships/{membershipId}` | `organizations:admin` | Administração | Integrada |
 | 11 | `PATCH /api/v1/organizations/{id}/memberships/{membershipId}` | `organizations:admin` | Administração | Integrada com `If-Match` |
-| 12 | `POST .../memberships/{membershipId}/role-assignments` | `roles:grant` | Administração | Integrada |
-| 13 | `DELETE .../role-assignments/{assignmentId}` | `roles:revoke` | Administração | Integrada com `If-Match` |
+| 12 | `GET .../memberships/{membershipId}/role-assignments` | `organizations:admin`, `users:invite`, `roles:grant` ou `roles:revoke` | Administração e Detalhe do Vínculo | Integrada |
+| 12b | `POST .../memberships/{membershipId}/role-assignments` | `roles:grant` | Administração | Integrada |
+| 13 | `DELETE .../role-assignments/{assignmentId}` | `roles:revoke` | Administração (revogação direta com `If-Match`) | Integrada com `If-Match` |
 | 14 | `POST /api/v1/venues` | `organizations:admin` | Instalações/Locais | Integrada |
 | 15 | `POST /api/v1/parking-facilities` | `facilities:manage` | Instalações/Pátios | Integrada |
 | 16 | `POST /api/v1/parking-facilities/{id}/sectors` | `facilities:manage` | Instalações/Setores | Integrada |
@@ -90,15 +92,18 @@ controller + PreAuthorize -> rota/comando da UI -> cliente HTTP -> resposta real
 | `/api/funcionarios` | `workforce:read`, `workforce:manage` | RH/Funcionários | Integrada e isolada por organização |
 | `/api/v1/stock-locations` | `stock:read`, `stock:manage` | Estoque/Locais | Integrada com ETag e isolada por organização |
 | `/api/v1/stock-positions`, `/stock-balances`, `/stock-movements` | `stock:read` | Estoque/Posição e Razão | Integrada e isolada por organização |
+| `/api/categorias`, `/api/marcas`, `/api/unidades-medida`, `/api/produtos`, `/api/servicos`, `/api/produto-fornecedores` | `catalog:read`, `catalog:manage` | Catálogo/Produtos e Serviços | Integrada com ETag e isolada por organização (V50-V53) |
+| `/api/notas-entrada`, `/api/contas-pagar` | `fiscal:*`, `finance:*` | Notas de Entrada e Contas a Pagar | Integrada, reversível e isolada por organização (V55) |
+| `/api/notas-saida`, `/api/contas-receber` | `fiscal:*`, `finance:*` | Notas de Saída e Contas a Receber | Integrada, reversível e isolada por organização (V56) |
+| `/api/notas-servico`, `/api/ordens-servico` | `fiscal:*`, `service_orders:*` | Notas de Serviço e Ordens de Serviço | Integrada e isolada por organização (V57) |
 
 ## Lacunas de leitura do contrato atual
 
-Não existem endpoints enterprise de listagem ou leitura individual para Venue,
-pátio de instalação, setor, vaga, evento, alocação, produto e lote de preço; nem
-listagem para Membership, atribuição de papel, hold ou credencial. Nessas áreas a
-UI não inventa coleções: conserva apenas respostas reais do tenant no workspace
-local e aceita ID/versão conhecidos. Essa limitação impede telas de catálogo
-completo, associação histórica e auditoria genérica além das tentativas de acesso.
+Listagens operacionais de locais, pátios, eventos, vínculos (`memberships`) e
+atribuições de papel por vínculo (`GET .../role-assignments`) estão integradas em
+seletores contextuais e nas telas de Administração/Vendas. Para recursos pontuais
+como hold ou credencial individual sem listagem geral dedicada, a UI consulta pelo
+identificador retornado no fluxo ou informado pelo operador, sem fabricar coleções locais.
 
 ## Estrutura de Dados (DTOs, Entidades)
 

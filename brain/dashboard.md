@@ -104,8 +104,9 @@ preexistentes de XHR no jsdom e chunk MUI de 603,25 kB no build.
 ## Decisões Técnicas
 
 - Refetch somente para consultas operacionais ativas.
-- Pendências financeiras abrem a conta exata por `?detail=ID`, notas abrem seu
-  detalhe e estoque abre `/app/relatorios?tab=estoque`.
+- Pendências financeiras abrem a conta exata por `?detail=ID`, e o atalho `"Abrir listagem"`
+  de contas vencidas navega com filtro de vencimento (`?dataVencimentoAte=YYYY-MM-DD`);
+  notas abrem seu detalhe e estoque abre `/app/estoque`.
 - Home usa a largura disponível, sem coluna lateral estreita nem rolagem interna.
   Categorias exibem inicialmente três itens com altura natural; “Ver mais”
   expande os demais itens já carregados, e “Abrir listagem” acessa o módulo.
@@ -124,9 +125,11 @@ preexistentes de XHR no jsdom e chunk MUI de 603,25 kB no build.
   de `md` e uma coluna no celular. A expansão é independente por organização/categoria.
 - Totais parciais de ordens são identificados como consultas das últimas 20
   ordens; ausência de resposta não é exibida como `0+`.
-- Área Estoque: mega menu Compras (OC, Nota de Entrada, Fornecedores,
-  Recebimentos) + Estoque (posição, razão, locais, produtos, ajustes).
-- Tabs de `/app/estoque` aceitam `?tab=posicao|razao|locais|ajustes`.
+- Área Estoque: processos Entradas (`Notas de Entrada`), Estoque (`Posição de Estoque`,
+  `Razão de estoque`, `Locais de Estoque`) e Cadastro de produtos (`Produtos`, `Serviços`,
+  `Produto x Fornecedor`, `Categorias`, `Marcas`, `Unidades de Medida`), sem Ordem de
+  Compra ou Recebimento.
+- Tabs de `/app/estoque` aceitam `?tab=posicao|razao|locais`.
 - As seis áreas estão disponíveis diretamente no cabeçalho em qualquer tela.
   Os menus abrem sobre o conteúdo, com colunas por processo e links reais;
   não é necessário passar pela home da área para consultar uma nota ou conta.

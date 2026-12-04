@@ -1,5 +1,6 @@
-import { useState, type MouseEvent } from 'react';
+import { useId, useState, type FormEvent, type MouseEvent } from 'react';
 import {
+  Alert,
   Avatar,
   Box,
   Button,
@@ -8,19 +9,24 @@ import {
   ListItemText,
   Menu,
   MenuItem,
+  Stack,
+  TextField,
   Typography,
 } from '@mui/material';
 import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
+import LockResetOutlinedIcon from '@mui/icons-material/LockResetOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import PowerSettingsNewIcon from '@mui/icons-material/PowerSettingsNew';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import { describeError } from '../api/client';
+import { api, describeError } from '../api/client';
+import { AppDialog } from '../components/common/AppDialog';
 import { useSnackbar } from '../components/SnackbarProvider';
 import { useColorMode } from '../context/ColorModeContext';
 import { getThemeTokens } from '../theme/hubTokens';
+import { extractApiFieldErrors } from '../utils/formValidation';
 
 type Props = {
   variant?: 'header' | 'hub';
@@ -35,6 +41,59 @@ export function UserAccountMenu({ variant = 'header' }: Props) {
   const { user, activeOrganization, organizations, logout, selectOrganization, openOrganizationSelection } = useAuth();
   const [anchor, setAnchor] = useState<null | HTMLElement>(null);
   const [switchingOrganizationId, setSwitchingOrganizationId] = useState<number | null>(null);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [passwordErrors, setPasswordErrors] = useState<Record<string, string>>({});
+  const [passwordAlert, setPasswordAlert] = useState<string | null>(null);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const passwordFormId = useId();
+
+  const openPasswordDialog = () => {
+    setAnchor(null);
+    setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    setPasswordErrors({});
+    setPasswordAlert(null);
+    setPasswordOpen(true);
+  };
+
+  const closePasswordDialog = () => {
+    if (changingPassword) return;
+    setPasswordOpen(false);
+  };
+
+  const submitPasswordChange = async (event: FormEvent) => {
+    event.preventDefault();
+    if (changingPassword) return;
+    const errors: Record<string, string> = {};
+    if (!passwordForm.currentPassword) errors.currentPassword = 'Informe a senha atual.';
+    if (passwordForm.newPassword.length < 6) {
+      errors.newPassword = 'A nova senha deve ter pelo menos 6 caracteres.';
+    }
+    if (passwordForm.confirmPassword !== passwordForm.newPassword) {
+      errors.confirmPassword = 'A confirmação não confere com a nova senha.';
+    }
+    setPasswordErrors(errors);
+    setPasswordAlert(null);
+    if (Object.keys(errors).length > 0) return;
+
+    setChangingPassword(true);
+    try {
+      await api.post('/api/v1/me/password', {
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
+      });
+      setPasswordOpen(false);
+      notify('Senha alterada com sucesso.', 'success');
+    } catch (cause) {
+      const mapped = extractApiFieldErrors(cause);
+      setPasswordErrors(mapped);
+      if (Object.keys(mapped).length === 0) {
+        setPasswordAlert(describeError(cause));
+      }
+    } finally {
+      setChangingPassword(false);
+    }
+  };
 
   const userName = user?.login ?? 'Operador';
   const roleLabel = user?.perfil === 'ADMIN'
@@ -175,6 +234,13 @@ export function UserAccountMenu({ variant = 'header' }: Props) {
         )}
         <MenuItem
           sx={{ minHeight: 48 }}
+          onClick={openPasswordDialog}
+        >
+          <ListItemIcon><LockResetOutlinedIcon fontSize="small" /></ListItemIcon>
+          <ListItemText primary="Alterar senha" />
+        </MenuItem>
+        <MenuItem
+          sx={{ minHeight: 48 }}
           onClick={() => {
             close();
             logout();
@@ -185,6 +251,69 @@ export function UserAccountMenu({ variant = 'header' }: Props) {
           <ListItemText primary="Sair" />
         </MenuItem>
       </Menu>
+      <AppDialog
+        open={passwordOpen}
+        onClose={closePasswordDialog}
+        title="Alterar senha"
+        maxWidth="xs"
+        busy={changingPassword}
+        actions={(
+          <>
+            <Button variant="outlined" onClick={closePasswordDialog} disabled={changingPassword}>
+              Cancelar
+            </Button>
+            <Button form={passwordFormId} type="submit" variant="contained" disabled={changingPassword}>
+              {changingPassword ? 'Salvando…' : 'Salvar nova senha'}
+            </Button>
+          </>
+        )}
+      >
+        <Stack component="form" id={passwordFormId} spacing={2} onSubmit={(e) => void submitPasswordChange(e)} noValidate>
+          {passwordAlert && <Alert severity="error">{passwordAlert}</Alert>}
+          <TextField
+            label="Senha atual"
+            type="password"
+            value={passwordForm.currentPassword}
+            onChange={(e) => {
+              setPasswordErrors((curr) => ({ ...curr, currentPassword: '' }));
+              setPasswordForm((curr) => ({ ...curr, currentPassword: e.target.value }));
+            }}
+            error={Boolean(passwordErrors.currentPassword)}
+            helperText={passwordErrors.currentPassword}
+            required
+            fullWidth
+            autoComplete="current-password"
+          />
+          <TextField
+            label="Nova senha"
+            type="password"
+            value={passwordForm.newPassword}
+            onChange={(e) => {
+              setPasswordErrors((curr) => ({ ...curr, newPassword: '' }));
+              setPasswordForm((curr) => ({ ...curr, newPassword: e.target.value }));
+            }}
+            error={Boolean(passwordErrors.newPassword)}
+            helperText={passwordErrors.newPassword || 'Mínimo de 6 caracteres.'}
+            required
+            fullWidth
+            autoComplete="new-password"
+          />
+          <TextField
+            label="Confirmar nova senha"
+            type="password"
+            value={passwordForm.confirmPassword}
+            onChange={(e) => {
+              setPasswordErrors((curr) => ({ ...curr, confirmPassword: '' }));
+              setPasswordForm((curr) => ({ ...curr, confirmPassword: e.target.value }));
+            }}
+            error={Boolean(passwordErrors.confirmPassword)}
+            helperText={passwordErrors.confirmPassword}
+            required
+            fullWidth
+            autoComplete="new-password"
+          />
+        </Stack>
+      </AppDialog>
     </>
   );
 }

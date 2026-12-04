@@ -142,4 +142,55 @@ describe('AdministrationPage', () => {
     expect(screen.getByRole('heading', { name: 'Vínculo indisponível' })).toBeInTheDocument();
     expect(get).not.toHaveBeenCalled();
   });
+
+  it('permite selecionar vínculo apenas com roles:revoke, lista atribuições e revoga com If-Match', async () => {
+    vi.mocked(useOperationalWorkspace).mockReturnValue({ recent: () => [], remember: vi.fn() } as unknown as ReturnType<typeof useOperationalWorkspace>);
+    vi.mocked(useAuth).mockReturnValue({
+      activeOrganization: { organizationId: 9, legalName: 'Kaneko' },
+      permissions: ['roles:revoke'],
+    } as unknown as ReturnType<typeof useAuth>);
+    let revoked = false;
+    vi.spyOn(api, 'get').mockImplementation(async (url) => {
+      if (url.endsWith('/operational-options/memberships')) {
+        return { data: { content: [{ id: 12, label: 'Operador Pátio' }], totalElements: 1 } };
+      }
+      if (url === '/api/v1/organizations/9/memberships/12/role-assignments') {
+        return {
+          data: revoked ? [] : [{
+            id: 77,
+            membershipId: 12,
+            organizationId: 9,
+            roleCode: 'OPERADOR',
+            scopeType: 'ORGANIZACAO',
+            scopeId: null,
+            grantedAt: '2026-11-22T10:00:00Z',
+            validFrom: '2026-11-22T10:00:00Z',
+            validUntil: null,
+            revokedAt: null,
+            revocationReason: null,
+            version: 5,
+          }],
+        };
+      }
+      throw new Error(`Unexpected GET ${url}`);
+    });
+    const del = vi.spyOn(api, 'delete').mockImplementation(async () => {
+      revoked = true;
+      return { data: null };
+    });
+
+    renderAdministration('/app/administracao?tab=papeis');
+    const user = userEvent.setup();
+    await chooseReference('Vínculo', 'Operador Pátio');
+
+    expect(await screen.findByText('Operador')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Revogar Operador' }));
+    await user.type(screen.getByRole('textbox', { name: 'Motivo da revogação' }), 'Mudança de função');
+    await user.click(screen.getByRole('button', { name: 'Confirmar revogação' }));
+
+    await waitFor(() => expect(del).toHaveBeenCalledWith(
+      '/api/v1/organizations/9/memberships/12/role-assignments/77',
+      { headers: { 'If-Match': '"5"' }, data: { reason: 'Mudança de função' } },
+    ));
+  });
 });

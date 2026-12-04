@@ -38,7 +38,7 @@ import { ResourceSnapshot } from '../components/enterprise/ResourceSnapshot';
 import { facilityCategories, facilityCategoryLabel, type FacilityCategory } from '../features/facilities/spaceImport';
 import { FacilityForm, VenueForm } from './FacilitiesPage';
 import { fromApiDateTime, fromNowLocalInput, supportsTimeZone, toApiDateTime, validateLocalInterval } from '../utils/dateTime';
-import { MAX_INT32, requiredTextError, wholeNumber } from '../utils/formValidation';
+import { MAX_INT32, extractApiFieldErrors, isDateRangeInvalid, requiredTextError, wholeNumber } from '../utils/formValidation';
 import { DECIMAL_STEP, exactDecimal } from '../utils/fixedDecimal';
 import { useOperationalWorkspace } from '../workspace/OperationalWorkspaceContext';
 import type { WorkspaceResource } from '../workspace/workspaceStore';
@@ -109,12 +109,13 @@ function EventSetup({ catalog, loadingCatalog, catalogError, refreshCatalog }: {
   const [newFacility, setNewFacility] = useState<{ id: number; label: string }>();
   const formLocation = useFormPageLocation();
   const resetCreate = () => {
-    setError(null); setForm(formDefaults); setCreatingVenue(false); setNewVenue(undefined);
+    setError(null); setFieldErrors({}); setForm(formDefaults); setCreatingVenue(false); setNewVenue(undefined);
     setCreatingFacility(false); setNewFacility(undefined);
   };
   const closeCreate = () => { formLocation.close(); resetCreate(); };
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const nameError = requiredTextError(form.name, 'o nome do evento', 180);
   const referenceError = form.externalId.length > 160 ? 'Use até 160 caracteres.' : undefined;
   const interval = validateLocalInterval(form.startsAt, form.endsAt, timeZone);
@@ -136,7 +137,7 @@ function EventSetup({ catalog, loadingCatalog, catalogError, refreshCatalog }: {
   const create = async (event: FormEvent) => {
     event.preventDefault();
     if (!canCreate || !canSave || !form.service || loading) return;
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setFieldErrors({});
     try {
       const response = await api.post<EventResponse>('/api/v1/events', {
         name: form.name.trim(),
@@ -149,7 +150,7 @@ function EventSetup({ catalog, loadingCatalog, catalogError, refreshCatalog }: {
       }, { headers: { 'Idempotency-Key': crypto.randomUUID() } });
       refreshCatalog();
       openDetail(response.data, true);
-    } catch (cause) { setError(describeError(cause)); } finally { setLoading(false); }
+    } catch (cause) { setFieldErrors(extractApiFieldErrors(cause)); setError(describeError(cause)); } finally { setLoading(false); }
   };
 
   if (canCreate && canCreateVenue && creatingVenue && formLocation.name === 'evento') return <VenueForm
@@ -172,8 +173,8 @@ function EventSetup({ catalog, loadingCatalog, catalogError, refreshCatalog }: {
           : 'Escolha o período em que a portaria poderá operar. O evento não abre sozinho.'}
         id="event-create-form" submitLabel="Criar evento" busy={loading} submitDisabled={!canSave} error={error}
         dirty={JSON.stringify(form) !== JSON.stringify(formDefaults)} onSubmit={(event) => void create(event)}>
-        <TextField label="Nome do evento" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
-          error={form.name !== '' && !!nameError} helperText={form.name !== '' ? nameError : undefined} inputProps={{ maxLength: 180 }} required />
+        <TextField label="Nome do evento" value={form.name} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, name: event.target.value })); }}
+          error={(form.name !== '' && !!nameError) || !!fieldErrors.name} helperText={(form.name !== '' ? nameError : undefined) ?? fieldErrors.name} inputProps={{ maxLength: 180 }} required />
         {organizationId && <EventServiceSelect value={form.service} disabled={loading}
           onChange={(service) => setForm((current) => ({ ...current, service }))} />}
         <InstallationReferenceSelect kind="venues" label="Local do evento" value={form.venueId} existingOption={newVenue}
@@ -199,8 +200,8 @@ function EventSetup({ catalog, loadingCatalog, catalogError, refreshCatalog }: {
         </Stack>}
         {timeZone ? <Typography variant="body2" color="text.secondary">Horários no fuso da organização: {timeZone}.</Typography>
           : <Alert severity="warning">O fuso da organização não está disponível. Recarregue a página ou confira os dados da organização.</Alert>}
-        <TextField label="Referência externa (opcional)" value={form.externalId} onChange={(event) => setForm((current) => ({ ...current, externalId: event.target.value }))}
-          error={!!referenceError} helperText={referenceError} inputProps={{ maxLength: 160 }} fullWidth />
+        <TextField label="Referência externa (opcional)" value={form.externalId} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, externalId: event.target.value })); }}
+          error={!!referenceError || !!fieldErrors.externalId} helperText={referenceError ?? fieldErrors.externalId} inputProps={{ maxLength: 160 }} fullWidth />
       </OperationalFormPage>;
 
   return (
@@ -557,7 +558,11 @@ function ProductSetup({ events }: { events: EventResponse[] }) {
   const [defaults] = useState(() => ({ name: '', category: 'COMUM', allocationId: '', accessStartsAt: fromNowLocalInput(23 * 60), accessEndsAt: fromNowLocalInput(28 * 60), quota: '50', benefits: '', restrictions: '' }));
   const [form, setForm] = useState(defaults);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  const accessRangeError = isDateRangeInvalid(form.accessStartsAt, form.accessEndsAt)
+    ? 'O fim do acesso não pode ser anterior ao início.'
+    : undefined;
   const productKey = orgId && eventId ? tenantQueryKey(orgId, 'event-products', Number(eventId))
     : ['event-products', Number(eventId)];
   const allocationKey = orgId && eventId ? tenantQueryKey(orgId, 'event-allocations', Number(eventId))
@@ -573,8 +578,8 @@ function ProductSetup({ events }: { events: EventResponse[] }) {
   };
   const create = async (event: FormEvent) => {
     event.preventDefault();
-    if (!eventId || !form.allocationId) return;
-    setLoading(true); setError(null);
+    if (!eventId || !form.allocationId || accessRangeError) return;
+    setLoading(true); setError(null); setFieldErrors({});
     try {
       const response = await api.post<ProductResponse>(`/api/v1/events/${Number(eventId)}/parking-products`, {
         name: form.name, category: form.category, parkingAllocationId: Number(form.allocationId),
@@ -585,7 +590,7 @@ function ProductSetup({ events }: { events: EventResponse[] }) {
       }, { headers: { 'Idempotency-Key': crypto.randomUUID() } });
       accept(response.data);
       navigation.openCreated(response.data.id);
-    } catch (cause) { setError(describeError(cause)); } finally { setLoading(false); }
+    } catch (cause) { setFieldErrors(extractApiFieldErrors(cause)); setError(describeError(cause)); } finally { setLoading(false); }
   };
   const chooseEvent = (id: string) => {
     navigation.chooseEvent(id);
@@ -624,7 +629,7 @@ function ProductSetup({ events }: { events: EventResponse[] }) {
   if (creating && canManage) return <OperationalFormPage title="Novo produto" id="event-product"
     description="A cota pertence a uma única alocação de pátio e representa o direito de estacionamento no evento."
     onClose={navigation.closeForm} navigationAllowed={navigation.navigationAllowed} submitLabel="Criar produto"
-    onSubmit={(event) => void create(event)} busy={loading} error={error} submitDisabled={!eventId || !form.allocationId}
+    onSubmit={(event) => void create(event)} busy={loading} error={error} submitDisabled={!eventId || !form.allocationId || !!accessRangeError}
     dirty={form !== defaults}>
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
       <NamedResourceSelect label="Evento" value={eventId} onChange={chooseEvent} options={namedOptions(events)} recent={recent('event')} required disabled={loading} />
@@ -634,14 +639,18 @@ function ProductSetup({ events }: { events: EventResponse[] }) {
         emptyText={eventId ? 'Nenhuma alocação encontrada neste evento.' : 'Selecione um evento para ver suas alocações.'} />
     </Stack>
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-      <TextField label="Nome" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required fullWidth />
-      <TextField select label="Categoria" value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))} fullWidth>{facilityCategories.map((category) => <MenuItem key={category} value={category}>{facilityCategoryLabel(category)}</MenuItem>)}</TextField>
+      <TextField label="Nome" value={form.name} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, name: event.target.value })); }}
+        error={!!fieldErrors.name} helperText={fieldErrors.name} required fullWidth />
+      <TextField select label="Categoria" value={form.category} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, category: event.target.value })); }} fullWidth>{facilityCategories.map((category) => <MenuItem key={category} value={category}>{facilityCategoryLabel(category)}</MenuItem>)}</TextField>
       <NumberField label="Cota" value={form.quota} min={1} required fullWidth
-        onValueChange={(quota) => setForm((current) => ({ ...current, quota }))} />
+        error={!!fieldErrors.quota} helperText={fieldErrors.quota}
+        onValueChange={(quota) => { setFieldErrors({}); setForm((current) => ({ ...current, quota })); }} />
     </Stack>
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-      <TextField label="Início do acesso" type="datetime-local" value={form.accessStartsAt} onChange={(event) => setForm((current) => ({ ...current, accessStartsAt: event.target.value }))} InputLabelProps={{ shrink: true }} required fullWidth />
-      <TextField label="Fim do acesso" type="datetime-local" value={form.accessEndsAt} onChange={(event) => setForm((current) => ({ ...current, accessEndsAt: event.target.value }))} InputLabelProps={{ shrink: true }} required fullWidth />
+      <TextField label="Início do acesso" type="datetime-local" value={form.accessStartsAt} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, accessStartsAt: event.target.value })); }}
+        error={!!fieldErrors.accessStartsAt} helperText={fieldErrors.accessStartsAt} InputLabelProps={{ shrink: true }} required fullWidth />
+      <TextField label="Fim do acesso" type="datetime-local" value={form.accessEndsAt} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, accessEndsAt: event.target.value })); }}
+        error={!!accessRangeError || !!fieldErrors.accessEndsAt} helperText={accessRangeError ?? fieldErrors.accessEndsAt} InputLabelProps={{ shrink: true }} required fullWidth />
     </Stack>
     <TextField label="Benefícios (separados por vírgula)" value={form.benefits} onChange={(event) => setForm((current) => ({ ...current, benefits: event.target.value }))} />
     <TextField label="Restrições (separadas por vírgula)" value={form.restrictions} onChange={(event) => setForm((current) => ({ ...current, restrictions: event.target.value }))} />
@@ -686,7 +695,11 @@ function PriceTierSetup({ events }: { events: EventResponse[] }) {
   const [defaults] = useState(() => ({ name: 'Lote 1', price: '50.00', currency: 'BRL', salesStartsAt: fromNowLocalInput(0), salesEndsAt: fromNowLocalInput(20 * 60), quantity: '50', priority: '0' }));
   const [form, setForm] = useState(defaults);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  const salesRangeError = isDateRangeInvalid(form.salesStartsAt, form.salesEndsAt)
+    ? 'O fim das vendas não pode ser anterior ao início.'
+    : undefined;
   const productKey = orgId && eventId ? tenantQueryKey(orgId, 'event-products', Number(eventId))
     : ['event-products', Number(eventId)];
   const tierKey = orgId && productId ? tenantQueryKey(orgId, 'product-price-tiers', Number(productId))
@@ -697,8 +710,8 @@ function PriceTierSetup({ events }: { events: EventResponse[] }) {
     queryFn: () => eventCatalogApi.listPriceTiers(Number(productId)), enabled: !!orgId && !!productId });
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!productId) return;
-    setLoading(true); setError(null);
+    if (!productId || salesRangeError) return;
+    setLoading(true); setError(null); setFieldErrors({});
     try {
       const response = await api.post<PriceTierResponse>(`/api/v1/parking-products/${Number(productId)}/price-tiers`, {
         name: form.name, price: exactDecimal(form.price, 'Preço'), currency: form.currency.toUpperCase(),
@@ -709,7 +722,7 @@ function PriceTierSetup({ events }: { events: EventResponse[] }) {
       remember('priceTier', { id: response.data.id, label: response.data.name, version: response.data.version, snapshot: { ...response.data } });
       void queryClient.invalidateQueries({ queryKey: tierKey });
       navigation.openCreated(response.data.id);
-    } catch (cause) { setError(describeError(cause)); } finally { setLoading(false); }
+    } catch (cause) { setFieldErrors(extractApiFieldErrors(cause)); setError(describeError(cause)); } finally { setLoading(false); }
   };
   if (detailId) {
     const item = tiersCatalog.data?.find((entry) => entry.id === detailId);
@@ -723,7 +736,7 @@ function PriceTierSetup({ events }: { events: EventResponse[] }) {
   }
   if (creating && canManage) return <OperationalFormPage title="Novo lote de preço" id="event-price-tier"
     description="Janelas de venda, quantidade e prioridade determinam o lote vigente."
-    onClose={navigation.closeForm} navigationAllowed={navigation.navigationAllowed} submitLabel="Criar lote" submitDisabled={!productId}
+    onClose={navigation.closeForm} navigationAllowed={navigation.navigationAllowed} submitLabel="Criar lote" submitDisabled={!productId || !!salesRangeError}
     onSubmit={(event) => void submit(event)} busy={loading} error={error} dirty={form !== defaults}>
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
       <NamedResourceSelect label="Evento" value={eventId} onChange={chooseEvent}
@@ -732,15 +745,20 @@ function PriceTierSetup({ events }: { events: EventResponse[] }) {
         options={namedOptions(productsCatalog.data ?? [])} recent={scopedRecent(recent('product'), eventId)} required disabled={loading} />
     </Stack>
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-      <TextField label="Nome" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required fullWidth />
+      <TextField label="Nome" value={form.name} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, name: event.target.value })); }}
+        error={!!fieldErrors.name} helperText={fieldErrors.name} required fullWidth />
       <TextField type="number" label="Preço" value={form.price} required fullWidth
+        error={!!fieldErrors.price} helperText={fieldErrors.price}
         inputProps={{ min: 0, step: DECIMAL_STEP, inputMode: 'decimal' }}
-        onChange={(event) => setForm((current) => ({ ...current, price: event.target.value }))} />
-      <TextField label="Moeda" value={form.currency} onChange={(event) => setForm((current) => ({ ...current, currency: event.target.value }))} inputProps={{ maxLength: 3 }} required fullWidth />
+        onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, price: event.target.value })); }} />
+      <TextField label="Moeda" value={form.currency} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, currency: event.target.value })); }}
+        error={!!fieldErrors.currency} helperText={fieldErrors.currency} inputProps={{ maxLength: 3 }} required fullWidth />
     </Stack>
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-      <TextField label="Início das vendas" type="datetime-local" value={form.salesStartsAt} onChange={(event) => setForm((current) => ({ ...current, salesStartsAt: event.target.value }))} InputLabelProps={{ shrink: true }} required fullWidth />
-      <TextField label="Fim das vendas" type="datetime-local" value={form.salesEndsAt} onChange={(event) => setForm((current) => ({ ...current, salesEndsAt: event.target.value }))} InputLabelProps={{ shrink: true }} required fullWidth />
+      <TextField label="Início das vendas" type="datetime-local" value={form.salesStartsAt} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, salesStartsAt: event.target.value })); }}
+        error={!!fieldErrors.salesStartsAt} helperText={fieldErrors.salesStartsAt} InputLabelProps={{ shrink: true }} required fullWidth />
+      <TextField label="Fim das vendas" type="datetime-local" value={form.salesEndsAt} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, salesEndsAt: event.target.value })); }}
+        error={!!salesRangeError || !!fieldErrors.salesEndsAt} helperText={salesRangeError ?? fieldErrors.salesEndsAt} InputLabelProps={{ shrink: true }} required fullWidth />
     </Stack>
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
       <NumberField label="Quantidade" value={form.quantity} min={1} required fullWidth onValueChange={(quantity) => setForm((current) => ({ ...current, quantity }))} />

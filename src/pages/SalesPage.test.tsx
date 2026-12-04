@@ -153,6 +153,8 @@ describe('SalesPage', () => {
     expect(get).toHaveBeenCalledExactlyOnceWith('/api/v1/credentials/90');
     await user.click(screen.getByRole('button', { name: 'Gerar QR' }));
     expect(await screen.findByLabelText('Token QR')).toHaveAttribute('type', 'password');
+    expect(screen.getByRole('img', { name: 'QR Code da credencial CRE-90' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Imprimir credencial' })).toBeInTheDocument();
     expect(post).toHaveBeenCalledWith('/api/v1/credentials/90/qr-code', null, { headers: { 'If-Match': '"2"' } });
     expect(remember).toHaveBeenCalledExactlyOnceWith('credential', { id: 90, label: expect.any(String), version: 2 });
     await user.click(screen.getByRole('button', { name: 'Voltar' }));
