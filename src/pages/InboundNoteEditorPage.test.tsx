@@ -33,45 +33,116 @@ function setup(path = '/app/notas-entrada/17/editar', direction = -1) {
   render(<LocalizationProvider dateAdapter={AdapterDayjs}><QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider></LocalizationProvider>);
   return Object.assign(userEvent.setup(), { router });
 }
-beforeEach(() => { sessionStorage.clear(); vi.spyOn(api, 'get').mockResolvedValue({ data: note }); });
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.spyOn(api, 'get').mockResolvedValue({ data: note });
+  vi.spyOn(api, 'post').mockResolvedValue({ data: preview });
+});
 afterEach(() => vi.restoreAllMocks());
 
-describe('Nota editável, revisão e confirmação por ID', () => {
-  it('sinaliza emissão futura no campo e não solicita revisão ou gravação', async () => {
-    vi.mocked(api.get).mockResolvedValue({ data: { ...note, dataEmissao: '2099-01-01', dataChegada: null } });
-    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: preview });
+describe('Nota editável, conferência automática e confirmação por ID', () => {
+  it('bloqueia a montagem do restante da nota enquanto número, série ou modelo não forem preenchidos e posiciona ações no topo', async () => {
+    const user = setup('/app/notas-entrada/nova');
+    expect(screen.queryByRole('button', { name: /Conferir valores e parcelas/i })).not.toBeInTheDocument();
+    const toolbar = screen.getByRole('toolbar', { name: 'Ações da Nota de Entrada' });
+    expect(within(toolbar).getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+    expect(within(toolbar).getByRole('button', { name: 'Salvar rascunho' })).toBeDisabled();
+    expect(within(toolbar).getByRole('button', { name: 'Confirmar entrada' })).toBeDisabled();
+    expect(screen.getByText('Informe o número da nota, a série e o modelo para liberar o restante do preenchimento.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Adicionar' })).toBeDisabled();
+    expect(screen.getByRole('spinbutton', { name: /Frete/ })).toBeDisabled();
+
+    await user.type(screen.getByRole('textbox', { name: /Número da nota/ }), '123');
+    await user.type(screen.getByRole('textbox', { name: /Série/ }), '1');
+    expect(screen.getByRole('button', { name: 'Adicionar' })).toBeDisabled();
+
+    await user.type(screen.getByRole('textbox', { name: /Modelo/ }), '55');
+    expect(screen.queryByText('Informe o número da nota, a série e o modelo para liberar o restante do preenchimento.')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Conferência da entrada' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Adicionar' })).toBeEnabled();
+    expect(screen.getByRole('spinbutton', { name: /Frete/ })).toBeEnabled();
+    expect(within(toolbar).getByRole('button', { name: 'Salvar rascunho' })).toBeEnabled();
+    expect(within(toolbar).getByRole('button', { name: 'Confirmar entrada' })).toBeEnabled();
+  });
+
+  it('sincroniza automaticamente desconto em R$ e desconto em % sem gerar conflito entre os dois campos', async () => {
     const put = vi.spyOn(api, 'put').mockResolvedValue({ data: note });
     const user = setup();
     await screen.findByDisplayValue('NF-17');
-    await user.click(screen.getByRole('button', { name: 'Conferir valores e parcelas' }));
-    expect(await screen.findByText('A data de emissão não pode ser futura.')).toBeInTheDocument();
+
+    // Quantidade = 2, Valor unitário = 10 -> bruto = 20. Ao digitar R$ 5 de desconto -> 25%
+    const descontoValor = screen.getByRole('spinbutton', { name: /Desconto do item/ });
+    const descontoPercentual = screen.getByRole('spinbutton', { name: /Desconto \(%\)/ });
+    await user.clear(descontoValor);
+    await user.type(descontoValor, '5');
+    expect(descontoPercentual).toHaveValue(25);
+
+    // Ao digitar 10% -> Desconto do item atualiza automaticamente para R$ 2 e envia somente percentualDesconto
+    await user.clear(descontoPercentual);
+    await user.type(descontoPercentual, '10');
+    expect(descontoValor).toHaveValue(2);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Ações da Nota de Entrada' });
+    await user.click(within(toolbar).getByRole('button', { name: 'Salvar rascunho' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    const sentItem = (put.mock.calls[0][1] as { itens: Array<Record<string, unknown>> }).itens[0];
+    expect(sentItem).toMatchObject({ produtoId: 5, quantidade: 2, valorUnitario: 10, percentualDesconto: 10 });
+    expect(sentItem).not.toHaveProperty('valorDesconto');
+  });
+
+  it('sinaliza chegada anterior à emissão ou posterior à data atual e impede gravação', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { ...note, dataEmissao: '2026-10-16', dataChegada: '2026-10-15' } });
+    const post = vi.mocked(api.post);
+    post.mockClear();
+    const put = vi.spyOn(api, 'put').mockResolvedValue({ data: note });
+    const user = setup();
+    await screen.findByDisplayValue('NF-17');
     await user.click(screen.getByRole('button', { name: 'Salvar rascunho' }));
+    expect(await screen.findByText('A chegada não pode ser anterior à emissão.')).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { ...note, dataEmissao: '2026-10-16', dataChegada: '2099-01-01' } });
+    await user.click(screen.getByRole('button', { name: 'Recarregar rascunho' }));
+    await user.click(screen.getByRole('button', { name: 'Salvar rascunho' }));
+    expect(await screen.findByText('A data de chegada não pode ser futura.')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('sinaliza emissão futura no campo e não solicita revisão ou gravação', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { ...note, dataEmissao: '2099-01-01', dataChegada: null } });
+    const post = vi.mocked(api.post);
+    post.mockClear();
+    const put = vi.spyOn(api, 'put').mockResolvedValue({ data: note });
+    const user = setup();
+    await screen.findByDisplayValue('NF-17');
+    await user.click(screen.getByRole('button', { name: 'Salvar rascunho' }));
+    expect(await screen.findByText('A data de emissão não pode ser futura.')).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
   });
 
-  it('confere parcelas/custo do servidor e confirma a versão salva sem outro create', async () => {
-    const post = vi.spyOn(api, 'post').mockResolvedValueOnce({ data: preview }).mockResolvedValueOnce({ data: { ...note, situacao: 'CONFIRMADA' } });
+  it('monta conferência automaticamente e confirma a versão salva pelo botão no topo sem novo create', async () => {
+    const post = vi.mocked(api.post);
+    post.mockReset();
+    post.mockResolvedValueOnce({ data: preview }).mockResolvedValueOnce({ data: { ...note, situacao: 'CONFIRMADA' } });
     const user = setup();
     await screen.findByDisplayValue('NF-17');
-    expect(screen.queryByRole('button', { name: 'Confirmar entrada' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Conferir valores e parcelas' }));
+    expect(screen.queryByRole('button', { name: /Conferir valores e parcelas/i })).not.toBeInTheDocument();
     expect(await screen.findByText(/Custo de aquisição:/)).toHaveTextContent('20,00');
     expect(screen.getByText(/Obrigação a pagar:/)).toHaveTextContent('18,00');
     expect(screen.getByText('R$ 20,00 → R$ 18,33')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ver cálculo do custo médio de Água' }));
-    expect(screen.getByText('Saldo atual')).toBeInTheDocument();
-    expect(screen.getByText('10,000 UN')).toBeInTheDocument();
-    expect(screen.getByText('Custo médio atual')).toBeInTheDocument();
-    expect(screen.getByText('R$ 20,00')).toBeInTheDocument();
-    expect(screen.getByText('Custo desta entrada')).toBeInTheDocument();
-    expect(screen.getByText('R$ 10,00')).toBeInTheDocument();
-    expect(screen.getByText('Custo médio após entrada (estimado)')).toBeInTheDocument();
-    expect(screen.getByText('R$ 18,33')).toBeInTheDocument();
-    const confirm = screen.getByRole('button', { name: 'Confirmar entrada' });
-    expect(confirm).toBeDisabled();
-    await user.click(screen.getByRole('checkbox', { name: /Conferi o documento/ }));
-    await user.click(confirm);
+    const calculo = screen.getByLabelText('Cálculo do custo médio de Água');
+    expect(within(calculo).getByText('Saldo atual')).toBeInTheDocument();
+    expect(within(calculo).getByText('10,000 UN')).toBeInTheDocument();
+    expect(within(calculo).getByText('Custo médio atual')).toBeInTheDocument();
+    expect(within(calculo).getByText('R$ 20,00')).toBeInTheDocument();
+    expect(within(calculo).getByText('Custo desta entrada')).toBeInTheDocument();
+    expect(within(calculo).getByText('R$ 10,00')).toBeInTheDocument();
+    expect(within(calculo).getByText('Custo médio após entrada (estimado)')).toBeInTheDocument();
+    expect(within(calculo).getByText('R$ 18,33')).toBeInTheDocument();
+    const toolbar = screen.getByRole('toolbar', { name: 'Ações da Nota de Entrada' });
+    await user.click(within(toolbar).getByRole('button', { name: 'Confirmar entrada' }));
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirmar entrada' }));
     await screen.findByRole('heading', { name: 'Documento confirmado' });
     expect(post).toHaveBeenLastCalledWith('/api/notas-entrada/17/confirmacao', null, { headers: { 'If-Match': '"3"' } });
@@ -87,66 +158,73 @@ describe('Nota editável, revisão e confirmação por ID', () => {
     expect(screen.getByRole('textbox', { name: 'Observação' })).toHaveValue('Entregar na doca');
     expect(screen.getByRole('textbox', { name: 'Observação interna' })).toHaveValue('Conferir lacre');
   });
-  it('rascunho antigo sem snapshot pode salvar a mesma composição e revisar a nova versão', async () => {
+  it('rascunho antigo sem snapshot carrega aviso automaticamente e atualiza a conferência ao salvar', async () => {
     const message = 'Salve o rascunho antes de revisar ou confirmar esta nota.';
-    const post = vi.spyOn(api, 'post')
+    const post = vi.mocked(api.post);
+    post.mockReset();
+    post
       .mockRejectedValueOnce({ response: { status: 409, data: { detail: message } } })
       .mockResolvedValueOnce({ data: preview });
     const put = vi.spyOn(api, 'put').mockResolvedValue({ data: { ...note, version: 4 } });
     const user = setup();
     await screen.findByDisplayValue('NF-17');
-    await user.click(screen.getByRole('button', { name: 'Conferir valores e parcelas' }));
     await screen.findByText(message);
-    expect(screen.getByRole('button', { name: 'Salvar rascunho' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Salvar rascunho' }));
+    const toolbar = screen.getByRole('toolbar', { name: 'Ações da Nota de Entrada' });
+    await user.click(within(toolbar).getByRole('button', { name: 'Salvar rascunho' }));
     await waitFor(() => expect(screen.queryByText(message)).not.toBeInTheDocument());
     expect(put).toHaveBeenCalledExactlyOnceWith('/api/notas-entrada/17',
       buildNotaEntradaPayload({ ...note, itens: note.itens.map((item) => ({ ...item, percentualDesconto: '' })) }),
       { headers: { 'If-Match': '"3"' } });
-    await user.click(screen.getByRole('button', { name: 'Conferir valores e parcelas' }));
     await screen.findByText('Conferência da entrada');
-    expect(post).toHaveBeenLastCalledWith('/api/notas-entrada/17/previa', expect.any(Object), { headers: { 'If-Match': '"4"' } });
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith('/api/notas-entrada/17/previa', expect.any(Object), { headers: { 'If-Match': '"4"' } }));
     expect(post.mock.calls.some(([url]) => url === '/api/notas-entrada')).toBe(false);
   });
-  it('qualquer alteração invalida a conferência e PUT obsoleto preserva os dados', async () => {
-    vi.spyOn(api, 'post').mockResolvedValue({ data: preview });
+  it('ao editar rascunho e clicar em Confirmar entrada no topo, salva o PUT antes de confirmar e preserva dados se PUT falhar com 412', async () => {
+    const post = vi.mocked(api.post);
+    post.mockReset();
+    post.mockResolvedValue({ data: preview });
     const put = vi.spyOn(api, 'put').mockRejectedValue({ response: { status: 412, data: { detail: 'O rascunho foi alterado por outro operador.' } } });
     const user = setup();
     await screen.findByDisplayValue('NF-17');
-    await user.click(screen.getByRole('button', { name: 'Conferir valores e parcelas' }));
-    await screen.findByText('Conferência da entrada');
+    const toolbar = screen.getByRole('toolbar', { name: 'Ações da Nota de Entrada' });
     fireEvent.change(screen.getByRole('textbox', { name: /Número da nota/ }), { target: { value: 'CORRIGIDA' } });
-    expect(screen.queryByRole('button', { name: 'Confirmar entrada' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Salvar rascunho' }));
+    await user.click(within(toolbar).getByRole('button', { name: 'Confirmar entrada' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirmar entrada' }));
     await screen.findByText('O rascunho foi alterado por outro operador.');
     expect(screen.getByDisplayValue('CORRIGIDA')).toBeInTheDocument();
     expect(put).toHaveBeenCalledWith('/api/notas-entrada/17', expect.objectContaining({ numero: 'CORRIGIDA' }), { headers: { 'If-Match': '"3"' } });
+    expect(post.mock.calls.some(([url]) => String(url).endsWith('/confirmacao'))).toBe(false);
   });
-  it('falha de confirmação exige GET e nova revisão, sem repetir POST automaticamente', async () => {
-    const post = vi.spyOn(api, 'post').mockResolvedValueOnce({ data: preview }).mockRejectedValueOnce(new Error('timeout'));
+  it('falha de confirmação exige GET e nova revisão, sem repetir POST de confirmação automaticamente', async () => {
+    const post = vi.mocked(api.post);
+    post.mockReset();
+    post.mockResolvedValueOnce({ data: preview }).mockRejectedValueOnce(new Error('timeout')).mockResolvedValue({ data: preview });
     const user = setup();
     await screen.findByDisplayValue('NF-17');
-    await user.click(screen.getByRole('button', { name: 'Conferir valores e parcelas' }));
-    await user.click(await screen.findByRole('checkbox', { name: /Conferi o documento/ }));
-    await user.click(screen.getByRole('button', { name: 'Confirmar entrada' }));
+    await screen.findByText(/Custo de aquisição:/);
+    const toolbar = screen.getByRole('toolbar', { name: 'Ações da Nota de Entrada' });
+    await user.click(within(toolbar).getByRole('button', { name: 'Confirmar entrada' }));
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirmar entrada' }));
     await screen.findByText(/O resultado da tentativa anterior precisa ser reconciliado/);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Conferir valores e parcelas' })).toBeDisabled());
-    expect(post).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(within(toolbar).getByRole('button', { name: 'Salvar rascunho' })).toBeDisabled());
+    await waitFor(() => expect(within(toolbar).getByRole('button', { name: 'Confirmar entrada' })).toBeDisabled());
+    expect(post.mock.calls.filter(([url]) => String(url).endsWith('/confirmacao'))).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Recarregar rascunho' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Conferir valores e parcelas' })).toBeEnabled());
-    expect(post).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(within(toolbar).getByRole('button', { name: 'Salvar rascunho' })).toBeEnabled());
+    expect(post.mock.calls.filter(([url]) => String(url).endsWith('/confirmacao'))).toHaveLength(1);
     expect(api.get).toHaveBeenCalledWith('/api/notas-entrada/17');
   });
   it('retoma uma criação incerta com exatamente a mesma chave e corpo', async () => {
     const body = buildNotaEntradaPayload({ ...note });
     sessionStorage.setItem('kaneko.inbound.intent.2.tester', JSON.stringify({ key: 'intent-1', body }));
-    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: note });
+    const post = vi.spyOn(api, 'post').mockResolvedValueOnce({ data: note }).mockResolvedValue({ data: preview });
     const user = setup('/app/notas-entrada/nova');
     expect(screen.getByRole('textbox', { name: /Número da nota/ })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Reconciliar tentativa de gravação' }));
     await screen.findByText('Editar rascunho NF-17');
-    expect(post).toHaveBeenCalledExactlyOnceWith('/api/notas-entrada', body, { headers: { 'Idempotency-Key': 'intent-1' } });
+    expect(post.mock.calls.filter(([url]) => url === '/api/notas-entrada')).toEqual([
+      ['/api/notas-entrada', body, { headers: { 'Idempotency-Key': 'intent-1' } }],
+    ]);
     expect(sessionStorage.getItem('kaneko.inbound.intent.2.tester')).toBeNull();
   });
   it.each([400, 404, 409, 422])('rejeição definitiva %s libera correção, sem repetir a tentativa rejeitada', async (status) => {
@@ -159,7 +237,7 @@ describe('Nota editável, revisão e confirmação por ID', () => {
     expect(screen.getByRole('textbox', { name: /Número da nota/ })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Salvar rascunho' })).toBeInTheDocument();
     expect(sessionStorage.getItem('kaneko.inbound.intent.2.tester')).toBeNull();
-    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls.filter(([url]) => url === '/api/notas-entrada')).toHaveLength(1);
   });
   it.each([undefined, 401, 403, 500])('replay não resolvido mantém os campos e o intento fixos (status=%s)', async (status) => {
     const body = buildNotaEntradaPayload({ ...note });

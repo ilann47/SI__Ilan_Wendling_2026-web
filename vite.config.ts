@@ -30,8 +30,22 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('node_modules/@mui/x-data-grid')) return 'grid';
           if (id.includes('node_modules/@mui/x-date-pickers')) return 'pickers';
-          if (id.includes('node_modules/@mui')) return 'mui';
-          if (id.includes('node_modules/@tanstack')) return 'query';
+          if (id.includes('node_modules/@mui/icons-material')) return 'mui-icons';
+          if (
+            id.includes('node_modules/@emotion/')
+            || id.includes('node_modules/@mui/system/')
+            || id.includes('node_modules/@mui/utils/')
+            || id.includes('node_modules/@mui/private-theming/')
+            || id.includes('node_modules/@mui/styled-engine/')
+          ) return 'mui-system';
+          if (id.includes('node_modules/@mui/')) return 'mui';
+          if (id.includes('node_modules/@tanstack/')) return 'query';
+          if (
+            id.includes('node_modules/react-dom/')
+            || id.includes('node_modules/react/')
+            || id.includes('node_modules/scheduler/')
+            || id.includes('node_modules/react-router')
+          ) return 'react-vendor';
         },
       },
     },

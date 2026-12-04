@@ -66,7 +66,7 @@ export function OperationalFormDialog({
           </>
         )}
       >
-        <Box component="form" id={formId} onSubmit={onSubmit}
+        <Box component="form" id={formId} onSubmit={onSubmit} noValidate
           sx={{ '& .MuiTextField-root, & .MuiPickersTextField-root': formFieldLayout }}>
           <Stack spacing={2}>
             {error && <Alert severity="error" aria-live="polite">{error}</Alert>}

@@ -12,7 +12,7 @@ import { validaCnpj } from '../../utils/documento';
 import { currencyChoices, regionChoices, planChoices, timeZoneChoices } from './organizationChoices';
 import {
   DEFAULT_ORGANIZATION_FORM,
-  digitsOnly,
+  cleanOrganizationDocument,
   formatCnpjMask,
   type OrganizationFormValues,
 } from './organizationTypes';
@@ -63,10 +63,10 @@ export function OrganizationForm({
 
   const validate = (): FieldErrors => {
     const errors: FieldErrors = {};
-    const document = digitsOnly(values.document);
+    const document = cleanOrganizationDocument(values.document);
     if (!document) errors.document = 'Informe o documento empresarial.';
-    else if (document.length !== 14) errors.document = 'Informe um CNPJ com 14 dígitos.';
-    else if (!validaCnpj(document)) errors.document = 'Informe um CNPJ válido.';
+    else if (document.length !== 14) errors.document = 'Informe um CNPJ com 14 caracteres.';
+    else if (!validaCnpj(document, true)) errors.document = 'Informe um CNPJ válido.';
 
     if (!values.legalName.trim()) errors.legalName = 'Informe a razão social.';
     else if (values.legalName.trim().length > 160) errors.legalName = 'A razão social pode ter no máximo 160 caracteres.';
@@ -168,7 +168,7 @@ export function OrganizationForm({
         helperText={fieldErrors.document}
         required
         fullWidth
-        inputProps={{ inputMode: 'numeric', 'aria-label': 'CNPJ / documento empresarial' }}
+        inputProps={{ inputMode: 'text', maxLength: 18, 'aria-label': 'CNPJ / documento empresarial' }}
       />
       <TextField
         label="Razão social"

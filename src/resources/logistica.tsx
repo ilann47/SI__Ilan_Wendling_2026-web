@@ -1,14 +1,12 @@
 import { type ResourceConfig } from '../components/crud/resourceConfig';
+import { mascaraDocumentoFiscal } from '../utils/documento';
+import {
+  validateOptionalCep,
+  validateOptionalEmail,
+  validateOptionalPhone,
+} from '../utils/formValidation';
 import { cols } from './columns';
 import { tipoPessoaOptions } from './options';
-
-function optionalPattern(pattern: RegExp, message: string) {
-  return (value: unknown) => value == null || value === '' || pattern.test(String(value)) || message;
-}
-
-const telefoneComDdd = /^(?:\+55 ?)?(?:\([1-9]\d\) ?|[1-9]\d[ -]?)\d{4,5}[ -]?\d{4}$/;
-const emailDeContato = /^[^\s@.,;<>"]+(?:\.[^\s@.,;<>"]+)*@(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z\d](?:[a-z\d-]*[a-z\d])?$/i;
-const cepBrasileiro = /^\d{5}-?\d{3}$/;
 
 export const transportadorasConfig: ResourceConfig = {
   key: 'transportadoras',
@@ -28,7 +26,9 @@ export const transportadorasConfig: ResourceConfig = {
   columns: [
     cols.id(),
     cols.text('nome', 'Nome'),
-    cols.documento('documento', 'Documento'),
+    cols.documento('documento', 'Documento', {
+      valueFormatter: (value: string) => (value ? mascaraDocumentoFiscal(String(value)) : ''),
+    }),
     cols.text('cidadeNome', 'Cidade'),
     cols.bool('ativo', 'Ativo'),
   ],
@@ -44,15 +44,15 @@ export const transportadorasConfig: ResourceConfig = {
     },
     { name: 'nomeFantasia', label: 'Nome fantasia', type: 'text', maxLength: 120, cols: 6 },
     { name: 'tipo', label: 'Tipo', type: 'select', cols: 4, options: tipoPessoaOptions, defaultValue: 'JURIDICA' },
-    { name: 'documento', label: 'CNPJ / CPF', type: 'document', documentTypeFrom: 'tipo', required: true, cols: 4 },
+    { name: 'documento', label: 'CNPJ / CPF', type: 'document', documentTypeFrom: 'tipo', allowAlphanumericCnpj: true, required: true, cols: 4 },
     { name: 'rgInscricaoEstadual', label: 'RG / Inscr. Estadual', type: 'text', maxLength: 20, cols: 4 },
     {
       name: 'telefone', label: 'Telefone', type: 'text', inputMode: 'tel', contactMask: 'telefone-br', cols: 4,
-      validate: optionalPattern(telefoneComDdd, 'Informe um telefone com DDD e 10 ou 11 dígitos.'),
+      validate: validateOptionalPhone,
     },
     {
       name: 'email', label: 'E-mail', type: 'text', inputMode: 'email', maxLength: 120, cols: 8,
-      validate: optionalPattern(emailDeContato, 'Informe um e-mail válido.'),
+      validate: validateOptionalEmail,
     },
     { name: 'endereco', label: 'Endereço', type: 'text', maxLength: 120, cols: 6 },
     { name: 'numero', label: 'Número', type: 'text', maxLength: 10, cols: 2 },
@@ -60,7 +60,7 @@ export const transportadorasConfig: ResourceConfig = {
     { name: 'bairro', label: 'Bairro', type: 'text', maxLength: 60, cols: 4 },
     {
       name: 'cep', label: 'CEP', type: 'text', inputMode: 'numeric', contactMask: 'cep-br', cols: 4,
-      validate: optionalPattern(cepBrasileiro, 'Informe um CEP de 8 dígitos.'),
+      validate: validateOptionalCep,
     },
     {
       name: 'cidadeId',
@@ -110,7 +110,7 @@ export const veiculosFrotaConfig: ResourceConfig = {
     { name: 'ativo', label: 'Situação', type: 'boolean' },
   ],
   fields: [
-    { name: 'placa', label: 'Placa', type: 'text', required: true, cols: 3 },
+    { name: 'placa', label: 'Placa', type: 'text', required: true, maxLength: 10, cols: 3 },
     { name: 'modelo', label: 'Modelo', type: 'text', cols: 5 },
     { name: 'marca', label: 'Marca', type: 'text', cols: 4 },
     { name: 'ano', label: 'Ano', type: 'integer', cols: 3 },

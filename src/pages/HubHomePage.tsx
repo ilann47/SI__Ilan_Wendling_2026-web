@@ -7,6 +7,7 @@ import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Box, Button, ButtonBase, Chip, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
+import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { api } from '../api/client';
@@ -58,6 +59,17 @@ export function HubHomePage() {
     queryFn: operationalPendencies,
     staleTime: 30_000,
   });
+  const overdueDate = useMemo(() => {
+    const base = operational.data?.referencia ? dayjs(operational.data.referencia) : dayjs();
+    return (base.isValid() ? base : dayjs()).subtract(1, 'day').format('YYYY-MM-DD');
+  }, [operational.data?.referencia]);
+  const categoryListPath = (type: string): string => {
+    const base = categories[type]?.path ?? '/app';
+    if (type === 'CONTA_PAGAR_VENCIDA' || type === 'CONTA_RECEBER_VENCIDA') {
+      return `${base}?situacao=PENDENTE&dataVencimentoAte=${overdueDate}`;
+    }
+    return base;
+  };
   const estoque = useQuery({
     queryKey: organizationId ? tenantQueryKey(organizationId, 'dashboard', 'estoque-minimo') : ['hub', 'estoque'],
     enabled: !!organizationId && permissions.includes('stock:read'),
@@ -180,7 +192,7 @@ export function HubHomePage() {
                       onClick={() => setExpanded((current) => ({ ...current, [key]: !current[key] }))}>
                       {isExpanded ? 'Ver menos' : `Ver mais (${group.items.length - visible.length})`}
                     </Button>}
-                    <Button size="small" component={RouterLink} to={category.path} aria-label={`Abrir listagem de ${category.title}`} endIcon={<ArrowForwardRoundedIcon />}>Abrir listagem</Button>
+                    <Button size="small" component={RouterLink} to={categoryListPath(group.type)} aria-label={`Abrir listagem de ${category.title}`} endIcon={<ArrowForwardRoundedIcon />}>Abrir listagem</Button>
                   </Box>
                 </Box>
               </Box>

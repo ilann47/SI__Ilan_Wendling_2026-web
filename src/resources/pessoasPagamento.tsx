@@ -2,6 +2,11 @@ import { type ResourceConfig } from '../components/crud/resourceConfig';
 import { type FieldConfig } from '../components/form/fieldConfig';
 import { formatPercent } from '../utils/format';
 import { mascaraDocumentoFiscal } from '../utils/documento';
+import {
+  validateOptionalCep,
+  validateOptionalEmail,
+  validateOptionalPhone,
+} from '../utils/formValidation';
 import { cols } from './columns';
 import { estadoCivilOptions, sexoOptions, tipoPessoaOptions } from './options';
 
@@ -53,13 +58,37 @@ export const clientesConfig: ResourceConfig = {
     { name: 'dataNascimento', label: 'Nascimento', type: 'date', cols: 4 },
     { name: 'sexo', label: 'Sexo', type: 'select', cols: 4, options: sexoOptions },
     { name: 'estadoCivil', label: 'Estado civil', type: 'select', cols: 4, options: estadoCivilOptions },
-    { name: 'telefone', label: 'Telefone', type: 'text', cols: 4 },
-    { name: 'email', label: 'E-mail', type: 'text', cols: 8 },
+    {
+      name: 'telefone',
+      label: 'Telefone',
+      type: 'text',
+      inputMode: 'tel',
+      contactMask: 'telefone-br',
+      cols: 4,
+      validate: validateOptionalPhone,
+    },
+    {
+      name: 'email',
+      label: 'E-mail',
+      type: 'text',
+      inputMode: 'email',
+      maxLength: 120,
+      cols: 8,
+      validate: validateOptionalEmail,
+    },
     { name: 'endereco', label: 'Endereço', type: 'text', cols: 6 },
     { name: 'numero', label: 'Número', type: 'text', cols: 2 },
     { name: 'complemento', label: 'Complemento', type: 'text', cols: 4 },
     { name: 'bairro', label: 'Bairro', type: 'text', cols: 4 },
-    { name: 'cep', label: 'CEP', type: 'text', cols: 4 },
+    {
+      name: 'cep',
+      label: 'CEP',
+      type: 'text',
+      inputMode: 'numeric',
+      contactMask: 'cep-br',
+      cols: 4,
+      validate: validateOptionalCep,
+    },
     {
       name: 'cidadeId',
       label: 'Cidade',
@@ -154,7 +183,7 @@ export const condicoesPagamentoConfig: ResourceConfig = {
   ],
   toFormValues: (row) => ({
     ...row,
-    parcelas: (Array.isArray(row.parcelas) ? row.parcelas : []).map((p: any) => ({
+    parcelas: (Array.isArray(row.parcelas) ? row.parcelas : []).map((p: Record<string, unknown>) => ({
       numero: p.numero,
       dias: p.dias,
       percentual: p.percentual,

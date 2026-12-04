@@ -72,17 +72,22 @@ export function buildNotaEntradaPayload(values: Record<string, unknown>): NotaEn
     outrasDespesas: nonNegative(values.outrasDespesas, 'Outras despesas'),
     valorDesconto: nonNegative(values.valorDesconto, 'Desconto'),
     ...(optionalText(values.observacao) ? { observacao: optionalText(values.observacao) } : {}),
-    itens: itemRows(values).map((item) => ({
-      produtoId: positiveId(item.produtoId, 'Produto'),
-      quantidade: positive(item.quantidade, 'Quantidade'),
-      valorUnitario: nonNegative(item.valorUnitario, 'Valor unitário'),
-      ...(item.valorDesconto !== '' && item.valorDesconto != null
-        ? { valorDesconto: nonNegative(item.valorDesconto, 'Desconto do item') }
-        : {}),
-      ...(item.percentualDesconto !== '' && item.percentualDesconto != null
-        ? { percentualDesconto: nonNegative(item.percentualDesconto, '% desconto') }
-        : {}),
-    })),
+    itens: itemRows(values).map((item) => {
+      const source = item._discountSource;
+      const hasAmount = item.valorDesconto !== '' && item.valorDesconto != null;
+      const hasPercent = item.percentualDesconto !== '' && item.percentualDesconto != null;
+      return {
+        produtoId: positiveId(item.produtoId, 'Produto'),
+        quantidade: positive(item.quantidade, 'Quantidade'),
+        valorUnitario: nonNegative(item.valorUnitario, 'Valor unitário'),
+        ...(hasAmount && source !== 'percent'
+          ? { valorDesconto: nonNegative(item.valorDesconto, 'Desconto do item') }
+          : {}),
+        ...(hasPercent && source !== 'amount'
+          ? { percentualDesconto: nonNegative(item.percentualDesconto, '% desconto') }
+          : {}),
+      };
+    }),
   };
 }
 
@@ -126,9 +131,11 @@ export const inboundNotesApi = {
   createIdempotent: (body: NotaEntradaRequest, key: string) => api
     .post<NotaEntradaResponse>('/api/notas-entrada', body, { headers: { 'Idempotency-Key': key } })
     .then((response) => response.data),
-  preview: (body: NotaEntradaRequest, id?: number, version?: number) => api.post<InboundNotePreview>(
+  preview: (body: NotaEntradaRequest, id?: number, version?: number, ignoreId?: number) => api.post<InboundNotePreview>(
     id ? `/api/notas-entrada/${id}/previa` : '/api/notas-entrada/previa', body,
-    id ? { headers: ifMatchHeaders(version!) } : undefined).then((response) => response.data),
+    id
+      ? { headers: ifMatchHeaders(version!) }
+      : ignoreId ? { params: { ignorarId: ignoreId } } : undefined).then((response) => response.data),
   updateDraft: (id: number, body: NotaEntradaRequest, version: number) => api.put<NotaEntradaResponse>(
     `/api/notas-entrada/${id}`, body, { headers: ifMatchHeaders(version) }).then((response) => response.data),
   confirmRecoverable: async (id: number, version: number): Promise<NotaEntradaResponse> => {

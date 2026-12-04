@@ -10,7 +10,7 @@ import { type RowAction } from './resourceConfig';
 interface Props {
   basePath: string;
   action: RowAction;
-  row: Record<string, any>;
+  row: Record<string, unknown>;
   onClose: () => void;
   onDone: () => void;
 }
@@ -39,8 +39,9 @@ export function ActionRunner({ basePath, action, row, onClose, onDone }: Props) 
         title={action.label}
         fields={action.formFields}
         submitting={mutation.isPending}
+        apiError={mutation.error}
         onClose={onClose}
-        onSubmit={(values) => mutation.mutate(values)}
+        onSubmit={(values) => mutation.mutateAsync(values)}
       />
     );
   }

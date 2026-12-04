@@ -52,6 +52,7 @@ import { RecordDetailPage } from '../components/listing/RecordDetailPage';
 import { useSnackbar } from '../components/SnackbarProvider';
 import { formatDateTime, formatNumber } from '../utils/format';
 import { toApiDateTime } from '../utils/dateTime';
+import { isDateRangeInvalid } from '../utils/formValidation';
 
 export function stockQueryKey(
   organizationId: number | null | undefined,
@@ -242,6 +243,8 @@ function MovementPanel({ organizationId }: { organizationId: number }) {
     ate: readMovementDate(searchParams.get('ate')),
   };
   const [draft, setDraft] = useState(filters);
+  const invalidDraftRange = isDateRangeInvalid(draft.de, draft.ate);
+  const invalidAppliedRange = isDateRangeInvalid(filters.de, filters.ate);
   const page = linkedDetailId(searchParams.get('pagina')) ?? 0;
   const detail = useLinkedDetail(organizationId, 'stock-movement', stockApi.movement, true, true, movementRoutes);
   const origin = useQuery({ queryKey: stockQueryKey(organizationId, 'origin', detail.data?.id, permissions),
@@ -281,7 +284,7 @@ function MovementPanel({ organizationId }: { organizationId: number }) {
   const movements = useQuery({
     queryKey: stockQueryKey(organizationId, 'movements', params),
     queryFn: () => stockApi.movements(params),
-    enabled: !detail.requested,
+    enabled: !detail.requested && !invalidAppliedRange,
   });
 
   return detail.requested ? (
@@ -302,12 +305,14 @@ function MovementPanel({ organizationId }: { organizationId: number }) {
     </RecordDetailPage>
   ) : (
     <Stack spacing={2}>
-      <Card><CardContent><Stack component="form" onSubmit={(event) => { event.preventDefault(); applyFilters(draft); }} direction={{ xs: 'column', lg: 'row' }} spacing={2}>
+      <Card><CardContent><Stack component="form" onSubmit={(event) => { event.preventDefault(); if (!invalidDraftRange) applyFilters(draft); }} direction={{ xs: 'column', lg: 'row' }} spacing={2}>
         <StockReferences draft={draft} change={(field, value) => setDraft({ ...draft, [field]: value })} />
         <TextField select label="Tipo" value={draft.tipo} onChange={(event) => setDraft({ ...draft, tipo: event.target.value })} sx={{ minWidth: 120 }}><MenuItem value="">Todos</MenuItem>{Object.entries(movementLabels).map(([tipo, label]) => <MenuItem key={tipo} value={tipo}>{label}</MenuItem>)}</TextField>
         <TextField label="De" type="datetime-local" value={draft.de} onChange={(event) => setDraft({ ...draft, de: event.target.value })} InputLabelProps={{ shrink: true }} />
-        <TextField label="Até" type="datetime-local" value={draft.ate} onChange={(event) => setDraft({ ...draft, ate: event.target.value })} InputLabelProps={{ shrink: true }} />
-        <Button type="submit" variant="contained">Filtrar</Button>
+        <TextField label="Até" type="datetime-local" value={draft.ate} onChange={(event) => setDraft({ ...draft, ate: event.target.value })}
+          error={invalidDraftRange} helperText={invalidDraftRange ? 'A data final não pode ser anterior à inicial.' : undefined}
+          InputLabelProps={{ shrink: true }} />
+        <Button type="submit" variant="contained" disabled={invalidDraftRange}>Filtrar</Button>
         <Button onClick={() => { setDraft(emptyMovementFilters); applyFilters(emptyMovementFilters); }}>Limpar</Button>
       </Stack></CardContent></Card>
       <QueryFeedback loading={movements.isLoading} error={movements.error} />
@@ -376,6 +381,7 @@ function StockLocationForm({ organizationId, locationId, onClose }: {
     error={current.error ? describeError(current.error)
       : conflict ? 'O local foi alterado. Recarregue os dados antes de salvar novamente.'
         : save.error ? describeError(save.error) : null}
+    apiError={save.error}
     onReload={conflict ? () => void reload() : undefined} onClose={onClose} onSubmit={save.mutateAsync} />;
 }
 

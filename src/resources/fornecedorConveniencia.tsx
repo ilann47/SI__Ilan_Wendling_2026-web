@@ -1,17 +1,41 @@
 import { type ResourceConfig } from '../components/crud/resourceConfig';
 import { type FieldConfig } from '../components/form/fieldConfig';
+import { mascaraDocumentoFiscal } from '../utils/documento';
 import { formatCurrency } from '../utils/format';
+import {
+  validateOptionalCep,
+  validateOptionalEmail,
+  validateOptionalPhone,
+} from '../utils/formValidation';
 import { cols } from './columns';
 import { tipoPessoaOptions, tipoEmailOptions, tipoTelefoneOptions } from './options';
 
 const emailSubFields: FieldConfig[] = [
-  { name: 'email', label: 'E-mail', type: 'text', required: true, cols: 5 },
+  {
+    name: 'email',
+    label: 'E-mail',
+    type: 'text',
+    inputMode: 'email',
+    maxLength: 120,
+    required: true,
+    cols: 5,
+    validate: validateOptionalEmail,
+  },
   { name: 'tipo', label: 'Tipo', type: 'select', cols: 4, options: tipoEmailOptions },
   { name: 'principal', label: 'Principal', type: 'switch', cols: 3 },
 ];
 
 const telefoneSubFields: FieldConfig[] = [
-  { name: 'telefone', label: 'Telefone', type: 'text', required: true, cols: 5 },
+  {
+    name: 'telefone',
+    label: 'Telefone',
+    type: 'text',
+    inputMode: 'tel',
+    contactMask: 'telefone-br',
+    required: true,
+    cols: 5,
+    validate: validateOptionalPhone,
+  },
   { name: 'tipo', label: 'Tipo', type: 'select', cols: 4, options: tipoTelefoneOptions },
   { name: 'principal', label: 'Principal', type: 'switch', cols: 3 },
 ];
@@ -44,7 +68,9 @@ export const fornecedoresConfig: ResourceConfig = {
   columns: [
     cols.id(),
     cols.text('nome', 'Nome'),
-    cols.documento('documento', 'Documento'),
+    cols.documento('documento', 'Documento', {
+      valueFormatter: (value: string) => (value ? mascaraDocumentoFiscal(String(value)) : ''),
+    }),
     cols.text('cidadeNome', 'Cidade'),
     cols.bool('ativo', 'Ativo'),
   ],
@@ -55,12 +81,12 @@ export const fornecedoresConfig: ResourceConfig = {
   ],
   toFormValues: (row) => ({
     ...row,
-    emails: (Array.isArray(row.emails) ? row.emails : []).map((e: any) => ({
+    emails: (Array.isArray(row.emails) ? row.emails : []).map((e: Record<string, unknown>) => ({
       email: e.email,
       tipo: e.tipo,
       principal: e.principal,
     })),
-    telefones: (Array.isArray(row.telefones) ? row.telefones : []).map((t: any) => ({
+    telefones: (Array.isArray(row.telefones) ? row.telefones : []).map((t: Record<string, unknown>) => ({
       telefone: t.telefone,
       tipo: t.tipo,
       principal: t.principal,
@@ -70,14 +96,22 @@ export const fornecedoresConfig: ResourceConfig = {
     { name: 'nome', label: 'Nome', type: 'text', required: true, cols: 6 },
     { name: 'nomeFantasia', label: 'Nome fantasia', type: 'text', cols: 6 },
     { name: 'tipo', label: 'Tipo', type: 'select', cols: 4, options: tipoPessoaOptions, defaultValue: 'JURIDICA' },
-    { name: 'documento', label: 'CNPJ / CPF', type: 'document', documentTypeFrom: 'tipo', required: true, cols: 4 },
+    { name: 'documento', label: 'CNPJ / CPF', type: 'document', documentTypeFrom: 'tipo', allowAlphanumericCnpj: true, required: true, cols: 4 },
     { name: 'rgInscricaoEstadual', label: 'RG / Inscr. Estadual', type: 'text', cols: 4 },
     { name: 'apelido', label: 'Apelido', type: 'text', cols: 4 },
     { name: 'endereco', label: 'Endereço', type: 'text', cols: 6 },
     { name: 'numero', label: 'Número', type: 'text', cols: 2 },
     { name: 'complemento', label: 'Complemento', type: 'text', cols: 4 },
     { name: 'bairro', label: 'Bairro', type: 'text', cols: 4 },
-    { name: 'cep', label: 'CEP', type: 'text', cols: 4 },
+    {
+      name: 'cep',
+      label: 'CEP',
+      type: 'text',
+      inputMode: 'numeric',
+      contactMask: 'cep-br',
+      cols: 4,
+      validate: validateOptionalCep,
+    },
     {
       name: 'cidadeId',
       label: 'Cidade',
@@ -216,7 +250,7 @@ export const produtosConfig: ResourceConfig = {
   singular: 'Produto',
   plural: 'Produtos',
   ...catalogTenantConfig,
-  subtitle: 'Catálogo de produtos. Consulte os saldos atuais na área de Estoque.',
+  subtitle: 'Catálogo de produtos e saldo consolidado das Notas de Entrada e Saída.',
   defaultSort: 'nome,asc',
   columns: [
     cols.id(),
@@ -225,6 +259,7 @@ export const produtosConfig: ResourceConfig = {
     cols.text('categoriaNome', 'Categoria'),
     cols.money('custo', 'Custo'),
     cols.money('valorVenda', 'Venda', { valueFormatter: (value: number) => formatCurrency(value, 'BRL', 6) }),
+    cols.number('quantidade', 'Saldo atual', 6, { sortable: false }),
     cols.number('quantidadeMinima', 'Estoque mínimo', 6),
     cols.bool('ativo', 'Ativo'),
   ],
@@ -270,9 +305,10 @@ export const produtosConfig: ResourceConfig = {
     { name: 'custo', label: 'Preço de custo', type: 'money', cols: 3, disabled: true, helperText: 'Custo com rateio (Nota de Entrada)' },
     { name: 'valorVenda', label: 'Valor de venda', type: 'money', cols: 3, step: 0.000001 },
     { name: 'percentualLucro', label: '% Lucro', type: 'percent', cols: 3, disabled: true, helperText: 'Calculado: (venda − custo) / custo' },
+    { name: 'quantidade', label: 'Saldo atual', type: 'number', cols: 3, disabled: true, helperText: 'Consolidado pelas Notas de Entrada/Saída' },
     { name: 'quantidadeMinima', label: 'Estoque mín.', type: 'number', cols: 3, step: 0.000001 },
     { name: 'ativo', label: 'Ativo', type: 'switch', cols: 3 },
-    { name: 'descricao', label: 'Descrição', type: 'text', cols: 6 },
+    { name: 'descricao', label: 'Descrição', type: 'text', cols: 3 },
     { name: 'observacao', label: 'Observação', type: 'textarea' },
   ],
 };

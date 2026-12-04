@@ -1,11 +1,10 @@
 import { type ResourceConfig } from '../components/crud/resourceConfig';
 import { type FieldConfig } from '../components/form/fieldConfig';
 import { DECIMAL_STEP } from '../utils/fixedDecimal';
-import { cols } from './columns';
 import { tipoFreteOptions } from './options';
 
 /**
- * Itens de nota fiscal (entrada/saida) reutilizaveis.
+ * Itens de nota fiscal (saida) reutilizaveis.
  * Soma de cols (4+2+2+2+1 = 11) + 1 (botao remover) = 12.
  */
 const itensNotaSubFields: FieldConfig[] = [
@@ -30,6 +29,8 @@ export const notaEntradaConfig: ResourceConfig = {
   plural: 'Notas de Entrada',
   grammaticalGender: 'feminine',
   tenantAware: true,
+  canCreate: false,
+  canEdit: false,
   permissions: {
     read: ['fiscal:read'],
     create: ['fiscal:manage'],
@@ -39,38 +40,8 @@ export const notaEntradaConfig: ResourceConfig = {
     create: ['suppliers:read', 'catalog:read', 'stock:read'],
   },
   subtitle: 'Entradas de mercadoria com estoque e contas a pagar.',
-  searchFilter: 'numero',
-  unavailableRelations: [],
-  canEdit: false,
-  canDelete: true,
-  columns: [
-    cols.id(),
-    cols.text('numero', 'Número', { flex: 0, width: 120 }),
-    cols.text('fornecedorNome', 'Fornecedor'),
-    cols.date('dataEmissao', 'Emissão'),
-    cols.money('valorTotal', 'Total'),
-    cols.status('situacao', 'Situação'),
-  ],
+  columns: [],
   fields: [
-    { name: 'numero', label: 'Número', type: 'text', required: true, cols: 4 },
-    { name: 'serie', label: 'Série', type: 'text', cols: 2 },
-    { name: 'modelo', label: 'Modelo', type: 'text', cols: 2 },
-    { name: 'tipoFrete', label: 'Tipo de frete', type: 'select', cols: 4, options: tipoFreteOptions, defaultValue: 'CIF' },
-    {
-      name: 'fornecedorId',
-      label: 'Fornecedor',
-      type: 'reference',
-      required: true,
-      cols: 6,
-      reference: { basePath: '/api/fornecedores', labelField: 'nome' },
-    },
-    {
-      name: 'condicaoPagamentoId',
-      label: 'Condição de pagamento',
-      type: 'reference',
-      cols: 6,
-      reference: { basePath: '/api/condicoes-pagamento', labelField: 'nome' },
-    },
     {
       name: 'localEstoqueId',
       label: 'Local de estoque',
@@ -79,16 +50,7 @@ export const notaEntradaConfig: ResourceConfig = {
       cols: 6,
       reference: { basePath: '/api/v1/stock-locations', labelField: 'nome' },
     },
-    { name: 'dataEmissao', label: 'Emissão', type: 'date', cols: 4 },
-    { name: 'dataChegada', label: 'Chegada', type: 'date', cols: 4 },
-    { name: 'valorFrete', label: 'Frete', type: 'money', cols: 3 },
-    { name: 'valorSeguro', label: 'Seguro', type: 'money', cols: 3 },
-    { name: 'outrasDespesas', label: 'Outras despesas', type: 'money', cols: 3 },
-    { name: 'valorDesconto', label: 'Desconto', type: 'money', cols: 3 },
-    { name: 'observacao', label: 'Observação', type: 'textarea' },
-    { name: 'itens', label: 'Itens', type: 'subitems', subFields: itensNotaSubFields },
   ],
-  rowActions: [],
 };
 
 export const notaSaidaConfig: ResourceConfig = {
@@ -98,21 +60,13 @@ export const notaSaidaConfig: ResourceConfig = {
   plural: 'Notas de Saída',
   grammaticalGender: 'feminine',
   tenantAware: true,
+  canCreate: false,
+  canEdit: false,
   permissions: { read: ['fiscal:read'], create: ['fiscal:manage'], delete: ['fiscal:manage'] },
   requiredAllPermissions: { create: ['customers:read', 'catalog:read', 'stock:read'] },
   subtitle: 'Saídas de mercadoria com estoque e contas a receber.',
-  searchFilter: 'numero',
   rowActionPermissions: ['fiscal:manage'],
-  canEdit: false,
-  canDelete: true,
-  columns: [
-    cols.id(),
-    cols.text('numero', 'Número', { flex: 0, width: 120 }),
-    cols.text('clienteNome', 'Cliente'),
-    cols.date('dataEmissao', 'Emissão'),
-    cols.money('valorTotal', 'Total'),
-    cols.status('situacao', 'Situação'),
-  ],
+  columns: [],
   fields: [
     { name: 'numero', label: 'Número', type: 'text', required: true, cols: 4 },
     { name: 'serie', label: 'Série', type: 'text', cols: 2 },
@@ -185,36 +139,18 @@ export const notaServicoConfig: ResourceConfig = {
   plural: 'Notas de Serviço',
   grammaticalGender: 'feminine',
   tenantAware: true,
+  canCreate: false,
+  canEdit: false,
   permissions: {
     read: ['fiscal:read'], create: ['fiscal:manage'],
     update: ['fiscal:manage'], delete: ['fiscal:manage'],
   },
   requiredAllPermissions: { create: ['customers:read', 'catalog:read'] },
   subtitle: 'Confira serviços prestados e acompanhe as cobranças.',
-  searchFilter: 'numero',
   detailLinks: [{ field: 'ordemServicoId', label: 'Ver ordem de serviço',
     path: '/app/ordens-servico', permissions: ['service_orders:read'] }],
   rowActionPermissions: ['fiscal:manage'],
-  canEdit: false,
-  canDelete: false,
-  defaultSort: 'dataEmissao,desc',
-  filters: [
-    { name: 'numero', label: 'Número', type: 'text' },
-    { name: 'situacao', label: 'Situação', type: 'select', options: [
-      { value: 'PENDENTE', label: 'Pendente' }, { value: 'EMITIDA', label: 'Emitida' },
-      { value: 'CANCELADA', label: 'Cancelada' },
-    ] },
-    { name: 'clienteId', label: 'Cliente', type: 'reference', reference: { basePath: '/api/clientes', labelField: 'nome' } },
-  ],
-  columns: [
-    cols.id(),
-    cols.text('numero', 'Número', { flex: 0, width: 120 }),
-    cols.text('clienteNome', 'Cliente'),
-    cols.money('valorServico', 'Serviço'),
-    cols.money('valorIss', 'ISS'),
-    cols.money('valorTotal', 'Total'),
-    cols.status('situacao', 'Situação'),
-  ],
+  columns: [],
   fields: [
     { name: 'numero', label: 'Número', type: 'text', required: true, maxLength: 20, cols: 4 },
     { name: 'serie', label: 'Série', type: 'text', maxLength: 10, cols: 4 },

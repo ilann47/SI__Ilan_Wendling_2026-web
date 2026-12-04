@@ -29,7 +29,7 @@ describe('ResourceFormDialog', () => {
       { name: 'quantidadeMinima', label: 'Minimo', type: 'number' },
       { name: 'categoriaId', label: 'Categoria', type: 'reference' },
       { name: 'custo', label: 'Custo', type: 'money', disabled: true },
-      { name: '_totais', label: 'Totais', type: 'subitems-summary', subItemsSummary: 'inbound-note-costs' },
+      { name: '_totais', label: 'Totais', type: 'section' },
       { name: 'observacao', label: 'Observacao', type: 'text' },
     ];
 
@@ -274,5 +274,87 @@ describe('ResourceFormDialog', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Nome' }), { target: { value: 'PRODUTO NOVO' } });
     await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     expect(submit).toHaveBeenCalledWith({ nome: 'PRODUTO NOVO' });
+  });
+
+  it('preserva letras minúsculas no campo login e quando preserveCase é verdadeiro', async () => {
+    const submit = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ResourceFormDialog
+        open
+        title="Novo usuário"
+        fields={[
+          { name: 'nome', label: 'Nome', type: 'text', required: true },
+          { name: 'login', label: 'Login', type: 'text', required: true, preserveCase: true },
+        ]}
+        onClose={() => undefined}
+        onSubmit={submit}
+      />,
+    );
+
+    await user.type(screen.getByRole('textbox', { name: 'Nome' }), ' Joao Silva ');
+    await user.type(screen.getByRole('textbox', { name: 'Login' }), 'joao.silva');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    expect(submit).toHaveBeenCalledWith({
+      nome: ' JOAO SILVA ',
+      login: 'joao.silva',
+    });
+  });
+
+  it('envia null para campos opcionais limpos na edição, omite senha vazia e respeita disabledWhen', () => {
+    const fields: FieldConfig[] = [
+      { name: 'nome', label: 'Nome', type: 'text', required: true },
+      { name: 'senha', label: 'Senha', type: 'password', required: true, requiredOnCreateOnly: true },
+      { name: 'email', label: 'E-mail', type: 'text' },
+      { name: 'ativo', label: 'Ativo', type: 'switch' },
+      {
+        name: 'campoCondicional',
+        label: 'Condicional',
+        type: 'text',
+        disabledWhen: (vals) => vals.ativo === false,
+      },
+    ];
+
+    expect(buildResourcePayload(fields, {
+      nome: 'MARIA',
+      senha: '',
+      email: '',
+      ativo: false,
+      campoCondicional: 'NAO_ENVIAR',
+    }, 'edit')).toEqual({
+      nome: 'MARIA',
+      email: null,
+      ativo: false,
+    });
+  });
+
+  it('destaca erros de campo retornados em problem.erros pela API', async () => {
+    const submit = vi.fn().mockRejectedValue({
+      response: {
+        status: 400,
+        data: {
+          erros: {
+            login: 'Este login já está cadastrado.',
+          },
+        },
+      },
+    });
+    const user = userEvent.setup();
+    render(
+      <ResourceFormDialog
+        open
+        title="Novo usuário"
+        fields={[{ name: 'login', label: 'Login', type: 'text', required: true, preserveCase: true }]}
+        onClose={() => undefined}
+        onSubmit={submit}
+      />,
+    );
+
+    await user.type(screen.getByRole('textbox', { name: 'Login' }), 'joao.silva');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    expect(await screen.findByText('Este login já está cadastrado.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Login' })).toHaveAttribute('aria-invalid', 'true');
   });
 });

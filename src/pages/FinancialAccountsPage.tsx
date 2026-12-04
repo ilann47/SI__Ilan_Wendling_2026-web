@@ -32,6 +32,7 @@ import { useLinkedDetail } from '../hooks/useLinkedDetail';
 import { contaPagarConfig, contaReceberConfig } from '../resources/financeiro';
 import { formatCurrencyMicros as moeda, formatDate, formatStatusLabel } from '../utils/format';
 import { exactDecimal } from '../utils/fixedDecimal';
+import { isDateRangeInvalid } from '../utils/formValidation';
 
 const filterNames = ['search', 'situacao', 'fornecedorId', 'clienteId', 'dataVencimentoDe', 'dataVencimentoAte',
   'origem', 'notaEntradaId', 'notaSaidaId', 'notaServicoId'];
@@ -68,6 +69,7 @@ export function FinancialAccountsPage({ tipo }: { tipo: FinancialAccountType }) 
   const filters = Object.fromEntries(filterNames
     .filter((key) => key === 'origem' ? origins.some(({ value }) => value === params.get(key)) : params.get(key))
     .map((key) => [key, params.get(key)!]));
+  const invalidDueRange = isDateRangeInvalid(filters.dataVencimentoDe, filters.dataVencimentoAte);
   const view = useListView(financialSorts);
   const { page, size, sort } = view;
   const [settling, setSettling] = useState<FinancialAccount | null>(null);
@@ -78,10 +80,10 @@ export function FinancialAccountsPage({ tipo }: { tipo: FinancialAccountType }) 
   const [localError, setLocalError] = useState<string | null>(null);
   const attemptKey = (id: number) => settlementAttemptStorageKey(org!, user?.login ?? 'sessao', tipo, id);
   const list = useQuery({ queryKey: tenantQueryKey(org ?? 0, 'financial-accounts', tipo, filters, page, size, sort),
-    queryFn: () => resource.list({ ...filters, page, size, sort }), enabled: canRead });
+    queryFn: () => resource.list({ ...filters, page, size, sort }), enabled: canRead && !invalidDueRange });
   useCorrectListPage(view, list.data?.totalElements);
   const summary = useQuery({ queryKey: tenantQueryKey(org ?? 0, 'financial-summary', tipo, filters),
-    queryFn: () => resource.summary(filters), enabled: canRead });
+    queryFn: () => resource.summary(filters), enabled: canRead && !invalidDueRange });
   const linked = useLinkedDetail(org, config.key, resource.get, canRead, true, { listPath: `/app/${config.key}` });
   const detail = linked.data;
   const history = useQuery({ queryKey: tenantQueryKey(org ?? 0, 'financial-history', tipo, detail?.id),
@@ -152,6 +154,7 @@ export function FinancialAccountsPage({ tipo }: { tipo: FinancialAccountType }) 
     { name: 'dataVencimentoAte', label: 'Vencimento até', type: 'text' },
     { name: 'origem', label: 'Origem', type: 'select', options: origins },
   ];
+  const noteNumber = (row: FinancialAccount) => (row.notaEntradaNumero ?? (row.origem?.tipo === 'NOTA_ENTRADA' ? row.origem.numero : null)) || '—';
   const origin = (row: FinancialAccount) => {
     const source = row.origem;
     if (!source) return 'Origem não informada';
@@ -169,6 +172,7 @@ export function FinancialAccountsPage({ tipo }: { tipo: FinancialAccountType }) 
     return <ResourceFormPage key={`${org}:${tipo}`} title="Novo lançamento"
       subtitle={pagar ? 'Registre um título a pagar para um fornecedor.' : 'Registre um título a receber de um cliente.'}
       fields={config.fields} submitting={create.isPending} error={create.isError ? describeError(create.error) : undefined}
+      apiError={create.error}
       discardLabel="Descartar lançamento" onClose={closeCreate} onSubmit={(body) => create.mutateAsync(body)} />;
   }
 
@@ -184,9 +188,12 @@ export function FinancialAccountsPage({ tipo }: { tipo: FinancialAccountType }) 
         <FilterBar filters={filterConfigs.filter((f) => !['search', 'dataVencimentoDe', 'dataVencimentoAte'].includes(f.name))} values={filters} onChange={changeFilters} />
         {['dataVencimentoDe', 'dataVencimentoAte'].map((key, index) => <TextField key={key} type="date" size="small"
           label={index === 0 ? 'Vencimento de' : 'Vencimento até'} InputLabelProps={{ shrink: true }} value={filters[key] ?? ''}
+          error={index === 1 && invalidDueRange}
+          helperText={index === 1 && invalidDueRange ? 'A data final não pode ser anterior à inicial.' : undefined}
           onChange={(e) => changeFilters({ ...filters, [key]: e.target.value })} />)}
       </Stack>} />
     <AppliedFilterChips filters={filterConfigs} values={filters} onRemove={(key) => changeFilters({ ...filters, [key]: undefined })} onClear={() => changeFilters({})} />
+    {invalidDueRange ? <Alert severity="warning" sx={{ mb: 2 }}>O vencimento final não pode ser anterior ao vencimento inicial.</Alert> : <>
     {summary.isError ? <ErrorState message={describeError(summary.error)} onRetry={() => { void summary.refetch(); }} /> : summary.isPending ? <ListingSkeleton />
       : <Stack direction={{ xs: 'column', sm: 'row' }} gap={2} sx={{ mb: 2 }}>
         {[['Valor dos títulos', summary.data.valorTotal], [pagar ? 'Pago' : 'Recebido', summary.data.valorBaixado], ['Saldo em aberto', summary.data.saldo]].map(([label, value]) =>
@@ -196,18 +203,27 @@ export function FinancialAccountsPage({ tipo }: { tipo: FinancialAccountType }) 
     {list.isError ? <ErrorState message={describeError(list.error)} onRetry={() => { void list.refetch(); }} /> : list.isPending ? <ListingSkeleton />
       : !list.data.content.length ? <EmptyState title="Nenhum título encontrado" description="Revise os filtros ou registre um novo lançamento." />
         : isMobile ? <ListingCards rows={list.data.content} getKey={(r) => r.id} getTitle={(r) => r.fornecedorNome ?? r.clienteNome}
-          onOpen={open} getActions={actions} getFields={(r) => [{ label: 'Parcela', value: `${r.numeroParcela}/${r.totalParcelas}` },
+          onOpen={open} getActions={actions} getFields={(r) => [
+            ...(pagar ? [
+              { label: 'Número', value: noteNumber(r) },
+              { label: 'Modelo', value: r.notaEntradaModelo || '—' },
+              { label: 'Série', value: r.notaEntradaSerie || '—' },
+            ] : []),
+            { label: 'Parcela', value: `${r.numeroParcela}/${r.totalParcelas}` },
             { label: 'Vencimento', value: formatDate(r.dataVencimento) }, { label: 'Saldo', value: moeda(r.saldo) }, { label: 'Situação', value: formatStatusLabel(r.situacao) }]} />
           : <TableContainer component={Card}><Table size="small" stickyHeader aria-label={pagar ? 'Títulos a pagar' : 'Títulos a receber'}>
-            <TableHead><TableRow>{[pagar ? 'Fornecedor' : 'Cliente', 'Origem', 'Parcela', 'Vencimento', 'Original', pagar ? 'Pago' : 'Recebido', 'Saldo', 'Situação', 'Ações'].map((h) => <TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead>
+            <TableHead><TableRow>{[pagar ? 'Fornecedor' : 'Cliente', 'Origem', ...(pagar ? ['Número', 'Modelo', 'Série'] : []), 'Parcela', 'Vencimento', 'Original', pagar ? 'Pago' : 'Recebido', 'Saldo', 'Situação', 'Ações'].map((h) => <TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead>
             <TableBody>{list.data.content.map((r) => <TableRow key={r.id} hover onClick={() => open(r)} tabIndex={0}
               onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(r); } }} sx={{ cursor: 'pointer' }}>
-              <TableCell>{r.fornecedorNome ?? r.clienteNome}</TableCell><TableCell>{origin(r)}</TableCell><TableCell>{r.numeroParcela}/{r.totalParcelas}</TableCell>
+              <TableCell>{r.fornecedorNome ?? r.clienteNome}</TableCell><TableCell>{origin(r)}</TableCell>
+              {pagar && <><TableCell>{noteNumber(r)}</TableCell><TableCell>{r.notaEntradaModelo || '—'}</TableCell><TableCell>{r.notaEntradaSerie || '—'}</TableCell></>}
+              <TableCell>{r.numeroParcela}/{r.totalParcelas}</TableCell>
               <TableCell>{formatDate(r.dataVencimento)}</TableCell><TableCell>{moeda(r.valorOriginal)}</TableCell>
               <TableCell>{moeda(r.valorPago ?? r.valorRecebido)}</TableCell><TableCell>{moeda(r.saldo)}</TableCell>
               <TableCell><Chip label={formatStatusLabel(r.situacao)} size="small" /></TableCell><TableCell><SecondaryActionsMenu actions={actions(r)} /></TableCell>
             </TableRow>)}</TableBody></Table></TableContainer>}
     <ListPagination view={view} total={list.data?.totalElements} />
+    </>}
     </>}
     {linked.requested && <RecordDetailPage title={detail ? `Título ${detail.id} — ${detail.fornecedorNome ?? detail.clienteNome ?? 'Contraparte não informada'}` : 'Detalhes do título'}
       onBack={linked.close} actions={detail && <Stack direction={{ xs: 'column', sm: 'row' }} gap={1}>{actions(detail).map((a) => <Button key={a.key} variant={a.danger ? 'outlined' : 'contained'} color={a.danger ? 'error' : 'primary'} onClick={a.onClick}>{a.label}</Button>)}</Stack>}>
@@ -215,6 +231,11 @@ export function FinancialAccountsPage({ tipo }: { tipo: FinancialAccountType }) 
         <Chip label={formatStatusLabel(detail.situacao)} sx={{ alignSelf: 'start' }} /><Typography variant="h5">Saldo: {moeda(detail.saldo)}</Typography>
         <Typography>Parcela {detail.numeroParcela} de {detail.totalParcelas} · Vence em {formatDate(detail.dataVencimento)}</Typography>
         <Box>{origin(detail)}</Box>
+        {pagar && (detail.notaEntradaId || detail.notaEntradaNumero || detail.notaEntradaModelo || detail.notaEntradaSerie) && (
+          <Typography variant="body2" color="text.secondary">
+            Nota de entrada: Nº {noteNumber(detail)} · Modelo {detail.notaEntradaModelo || '—'} · Série {detail.notaEntradaSerie || '—'}
+          </Typography>
+        )}
         <Stack gap={0.5}><Typography>Original: {moeda(detail.valorOriginal)}</Typography><Typography>Desconto: {moeda(detail.valorDesconto)}</Typography>
           <Typography>Juros e multa: {moeda(Number(detail.valorJuros ?? 0) + Number(detail.valorMulta ?? 0))}</Typography>
           <Typography>Total: {moeda(detail.valorTotal)}</Typography><Typography>Baixado: {moeda(detail.valorPago ?? detail.valorRecebido)}</Typography></Stack>

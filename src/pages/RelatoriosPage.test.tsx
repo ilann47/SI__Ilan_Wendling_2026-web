@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { RelatoriosPage } from './RelatoriosPage';
+import { RelatoriosPage, buildCsvContent } from './RelatoriosPage';
 
 vi.mock('../auth/AuthContext', () => ({ useAuth: vi.fn() }));
 afterEach(() => vi.restoreAllMocks());
@@ -23,4 +23,12 @@ it('abre o primeiro relatório autorizado quando a URL pede um relatório proibi
   expect(screen.getAllByRole('tab')).toHaveLength(1);
   expect(screen.getByRole('tab', { name: 'Contas a vencer', selected: true })).toBeInTheDocument();
   await waitFor(() => expect(get.mock.calls.map(([url]) => url)).toEqual(['/api/relatorios/contas-a-vencer']));
+  expect(await screen.findByRole('button', { name: 'Exportar CSV' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Imprimir' })).toBeInTheDocument();
+});
+
+it('gera CSV UTF-8 com BOM e separador ponto-e-vírgula escapando aspas', () => {
+  const csv = buildCsvContent(['Produto', 'Observação'], [['Água; 500ml', 'Lote "A"']]);
+  expect(csv.startsWith('\uFEFF')).toBe(true);
+  expect(csv).toContain('Produto;Observação\r\n"Água; 500ml";"Lote ""A"""');
 });

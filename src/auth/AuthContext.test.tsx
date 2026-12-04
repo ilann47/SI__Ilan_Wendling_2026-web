@@ -182,4 +182,89 @@ describe('AuthProvider', () => {
     expect(screen.getByText('Selecao: sim')).toBeInTheDocument();
     expect(api.post).toHaveBeenCalledTimes(1);
   });
+
+  it('encerra imediatamente a sessao e limpa o cache quando outra aba faz logout', async () => {
+    const tokenA = `header.${btoa(JSON.stringify({ sub: 'operador', perfil: 'OPERADOR', org_id: 10 }))}.sig`;
+    localStorage.setItem('kaneko.token', tokenA);
+    const orgA = { organizationId: 10, legalName: 'Org A', membershipId: 20, membershipVersion: 0 };
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/api/v1/me/organizations') return { data: [orgA] };
+      if (url === '/api/v1/me/permissions') return { data: { organizationId: 10, permissions: ['events:read'] } };
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(['tenant', 10, 'events'], [{ id: 1 }]);
+
+    try {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider><SessionProbe /></AuthProvider>
+        </QueryClientProvider>,
+      );
+      await waitFor(() => expect(screen.getByText('Tenant: 10')).toBeInTheDocument());
+      expect(screen.getByText('Permissoes: events:read')).toBeInTheDocument();
+
+      localStorage.removeItem('kaneko.token');
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'kaneko.token',
+        oldValue: tokenA,
+        newValue: null,
+      }));
+
+      await waitFor(() => expect(screen.getByText('Perfil: nenhum')).toBeInTheDocument());
+      expect(screen.getByText('Tenant: nenhum')).toBeInTheDocument();
+      expect(screen.getByText('Permissoes: nenhuma')).toBeInTheDocument();
+      expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    } finally {
+      localStorage.removeItem('kaneko.token');
+    }
+  });
+
+  it('sincroniza organizacao ativa, permissoes e usuario quando outra aba troca o token', async () => {
+    const tokenA = `header.${btoa(JSON.stringify({ sub: 'operador', perfil: 'OPERADOR', org_id: 10 }))}.sig`;
+    const tokenB = `header.${btoa(JSON.stringify({ sub: 'gestor', perfil: 'ADMIN', org_id: 20 }))}.sig`;
+    localStorage.setItem('kaneko.token', tokenA);
+    const orgs = [
+      { organizationId: 10, legalName: 'Org A', membershipId: 20, membershipVersion: 0 },
+      { organizationId: 20, legalName: 'Org B', membershipId: 21, membershipVersion: 0 },
+    ];
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/api/v1/me/organizations') return { data: orgs };
+      if (url === '/api/v1/me/permissions') {
+        const current = getToken();
+        return {
+          data: current === tokenB
+            ? { organizationId: 20, permissions: ['organizations:manage', 'sales:read'] }
+            : { organizationId: 10, permissions: ['events:read'] },
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(['tenant', 10, 'events'], [{ id: 1 }]);
+
+    try {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider><SessionProbe /></AuthProvider>
+        </QueryClientProvider>,
+      );
+      await waitFor(() => expect(screen.getByText('Tenant: 10')).toBeInTheDocument());
+      expect(screen.getByText('Permissoes: events:read')).toBeInTheDocument();
+
+      localStorage.setItem('kaneko.token', tokenB);
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'kaneko.token',
+        oldValue: tokenA,
+        newValue: tokenB,
+      }));
+
+      expect(queryClient.getQueryData(['tenant', 10, 'events'])).toBeUndefined();
+      await waitFor(() => expect(screen.getByText('Tenant: 20')).toBeInTheDocument());
+      expect(screen.getByText('Perfil: ADMIN')).toBeInTheDocument();
+      expect(screen.getByText('Permissoes: organizations:manage,sales:read')).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('kaneko.token');
+    }
+  });
 });

@@ -37,7 +37,7 @@ import { OperationalFormPage } from '../components/form/OperationalFormPage';
 import { useFormPageLocation } from '../components/form/useFormPageLocation';
 import { NumberField } from '../components/form/NumberField';
 import { applyContactMask } from '../components/form/contactMask';
-import { MAX_INT32, requiredTextError, wholeNumber } from '../utils/formValidation';
+import { MAX_INT32, extractApiFieldErrors, requiredTextError, wholeNumber } from '../utils/formValidation';
 import { useSnackbar } from '../components/SnackbarProvider';
 import { facilityCategories, facilityCategoryLabel, parseSpacesText, type FacilityCategory } from '../features/facilities/spaceImport';
 import { useOperationalWorkspace } from '../workspace/OperationalWorkspaceContext';
@@ -98,17 +98,23 @@ const saveError = (cause: unknown) => isResourcePreconditionConflict(cause)
   ? 'Outra alteração foi salva neste cadastro. Cancele e reabra a edição para carregar os dados atuais.'
   : describeError(cause);
 
-function AddressFields({ form, setForm, nameMaxLength = 120, original }: {
-  form: typeof blankAddress;
-  setForm: Dispatch<SetStateAction<any>>;
+function AddressFields<T extends typeof blankAddress>({ form, setForm, nameMaxLength = 120, original, serverErrors }: {
+  form: T;
+  setForm: Dispatch<SetStateAction<T>>;
   nameMaxLength?: number;
   original?: AddressResponse;
+  serverErrors?: Record<string, string>;
 }) {
-  const update = (name: string, value: string) => setForm((current: Record<string, string>) => ({ ...current, [name]: value }));
+  const update = (name: keyof typeof blankAddress, value: string) => setForm((current) => ({ ...current, [name]: value }));
   const issues = addressErrors(form, nameMaxLength, original);
-  const hint = (key: keyof typeof blankAddress) => ({
-    error: form[key] !== '' && !!issues[key], helperText: form[key] !== '' ? issues[key] : undefined,
-  });
+  const hint = (key: keyof typeof blankAddress) => {
+    const clientIssue = form[key] !== '' ? issues[key] : undefined;
+    const serverIssue = serverErrors?.[key];
+    return {
+      error: !!clientIssue || !!serverIssue,
+      helperText: clientIssue ?? serverIssue,
+    };
+  };
   return (
     <Stack spacing={2}>
       <TextField label="Nome" value={form.name} onChange={(event) => update('name', event.target.value)} {...hint('name')} required inputProps={{ maxLength: nameMaxLength }} />
@@ -116,7 +122,7 @@ function AddressFields({ form, setForm, nameMaxLength = 120, original }: {
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
         <TextField label="Número" value={form.number} onChange={(event) => {
           if (/^\d{0,10}$/.test(event.target.value)) update('number', event.target.value);
-        }} inputProps={{ inputMode: 'numeric', maxLength: 10 }} helperText="Só números. Se não houver, deixe em branco." fullWidth />
+        }} error={!!serverErrors?.number} inputProps={{ inputMode: 'numeric', maxLength: 10 }} helperText={serverErrors?.number ?? 'Só números. Se não houver, deixe em branco.'} fullWidth />
         <TextField label="Complemento" value={form.complement} onChange={(event) => update('complement', event.target.value)} {...hint('complement')} inputProps={{ maxLength: 100 }} fullWidth />
       </Stack>
       <Box sx={{
@@ -130,8 +136,8 @@ function AddressFields({ form, setForm, nameMaxLength = 120, original }: {
         <TextField label="Bairro" value={form.district} onChange={(event) => update('district', event.target.value)} {...hint('district')} required inputProps={{ maxLength: 60 }} fullWidth />
         <TextField label="CEP" value={form.postalCode}
           onChange={(event) => update('postalCode', applyContactMask(event.target, 'cep-br', form.postalCode))}
-          error={form.postalCode !== '' && !completePostalCode(form.postalCode)}
-          helperText="Informe os 8 dígitos do CEP." required inputProps={{ inputMode: 'numeric' }} fullWidth />
+          error={(form.postalCode !== '' && !completePostalCode(form.postalCode)) || !!serverErrors?.postalCode}
+          helperText={serverErrors?.postalCode ?? 'Informe os 8 dígitos do CEP.'} required inputProps={{ inputMode: 'numeric' }} fullWidth />
         <Box sx={{ minWidth: 0, gridColumn: { xs: '1 / -1', md: 'auto' } }}>
           <InstallationReferenceSelect kind="cities" label="Cidade" value={form.cityId}
             existingOption={original?.cityName ? { id: original.cityId, label: original.cityName } : undefined}
@@ -155,12 +161,13 @@ export function VenueForm({ onClose, navigationAllowed, item, onSaved }: PageFor
   const timeZone = item?.timeZone ?? activeOrganization?.timeZone;
   const [form, setForm] = useState(initial);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const canSave = !!timeZone && !Object.values(addressErrors(form, 160, item)).some(Boolean);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!canSave || loading) return;
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setFieldErrors({});
     try {
       const body = {
         ...normalizeAddress(form), timeZone,
@@ -172,7 +179,7 @@ export function VenueForm({ onClose, navigationAllowed, item, onSaved }: PageFor
       if (!onSaved) notify(item ? 'Local atualizado com sucesso.' : 'Local cadastrado com sucesso.', 'success');
       onSaved?.(response.data);
       onClose();
-    } catch (cause) { setError(saveError(cause)); } finally { setLoading(false); }
+    } catch (cause) { setFieldErrors(extractApiFieldErrors(cause)); setError(saveError(cause)); } finally { setLoading(false); }
   };
   return (
     <OperationalFormPage onClose={onClose} navigationAllowed={navigationAllowed} title={item ? 'Editar local de evento' : 'Novo local de evento'}
@@ -180,7 +187,7 @@ export function VenueForm({ onClose, navigationAllowed, item, onSaved }: PageFor
       submitLabel={item ? 'Salvar alterações' : 'Criar local'} busy={loading} submitDisabled={!canSave} error={error}
       dirty={JSON.stringify(form) !== JSON.stringify(initial)} onSubmit={(event) => void submit(event)}>
       {!timeZone && <Alert severity="warning">O fuso da organização não está disponível. Recarregue a página ou confira os dados da organização.</Alert>}
-      <AddressFields form={form} setForm={setForm} nameMaxLength={160} original={item} />
+      <AddressFields form={form} setForm={(next) => { setFieldErrors({}); setForm(next); }} nameMaxLength={160} original={item} serverErrors={fieldErrors} />
     </OperationalFormPage>
   );
 }
@@ -196,16 +203,17 @@ export function FacilityForm({ onClose, navigationAllowed, item, onSaved }: Page
     operationalCapacity: String(item.operationalCapacity), notes: item.notes ?? '', active: item.active } : facilityInitial;
   const [form, setForm] = useState(initial);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const physical = wholeNumber(form.physicalCapacity, 1);
   const operational = wholeNumber(form.operationalCapacity, 0, physical ?? MAX_INT32);
-  const notesError = form.notes.length > 255 ? 'Use até 255 caracteres.' : undefined;
+  const notesError = (form.notes.length > 255 ? 'Use até 255 caracteres.' : undefined) ?? fieldErrors.notes;
   const canSave = !Object.values(addressErrors(form, 120, item)).some(Boolean)
-    && physical !== null && operational !== null && !notesError;
+    && physical !== null && operational !== null && form.notes.length <= 255;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!canSave || loading) return;
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setFieldErrors({});
     try {
       const body = {
         ...normalizeAddress(form),
@@ -221,26 +229,26 @@ export function FacilityForm({ onClose, navigationAllowed, item, onSaved }: Page
       notify(item ? 'Pátio atualizado com sucesso.' : 'Pátio cadastrado com sucesso.', 'success');
       onSaved?.(response.data);
       onClose();
-    } catch (cause) { setError(saveError(cause)); } finally { setLoading(false); }
+    } catch (cause) { setFieldErrors(extractApiFieldErrors(cause)); setError(saveError(cause)); } finally { setLoading(false); }
   };
   return (
     <OperationalFormPage onClose={onClose} navigationAllowed={navigationAllowed} title={item ? 'Editar pátio' : 'Novo pátio'}
       description="Informe quantas vagas existem no pátio e quantas ficam disponíveis para uso." id="facility-create-form"
       submitLabel={item ? 'Salvar alterações' : 'Criar pátio'} busy={loading} submitDisabled={!canSave} error={error}
       dirty={JSON.stringify(form) !== JSON.stringify(initial)} onSubmit={(event) => void submit(event)}>
-      <AddressFields form={form} setForm={setForm} original={item} />
+      <AddressFields form={form} setForm={(next) => { setFieldErrors({}); setForm(next); }} original={item} serverErrors={fieldErrors} />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
         <NumberField label="Capacidade física" value={form.physicalCapacity} min={1} max={MAX_INT32} required fullWidth
-          error={form.physicalCapacity !== '' && physical === null}
-          helperText={form.physicalCapacity !== '' && physical === null ? 'Informe um número inteiro de vagas.' : 'Total de vagas existentes.'}
-          onValueChange={(physicalCapacity) => setForm((current) => ({ ...current, physicalCapacity }))} />
+          error={(form.physicalCapacity !== '' && physical === null) || !!fieldErrors.physicalCapacity}
+          helperText={fieldErrors.physicalCapacity ?? (form.physicalCapacity !== '' && physical === null ? 'Informe um número inteiro de vagas.' : 'Total de vagas existentes.')}
+          onValueChange={(physicalCapacity) => { setFieldErrors({}); setForm((current) => ({ ...current, physicalCapacity })); }} />
         <NumberField label="Capacidade operacional" value={form.operationalCapacity} min={0} max={physical ?? undefined}
-          error={form.operationalCapacity !== '' && operational === null}
-          helperText={physical !== null ? `Informe entre 0 e ${physical} vagas operacionais.` : 'Vagas disponíveis para uso.'}
+          error={(form.operationalCapacity !== '' && operational === null) || !!fieldErrors.operationalCapacity}
+          helperText={fieldErrors.operationalCapacity ?? (physical !== null ? `Informe entre 0 e ${physical} vagas operacionais.` : 'Vagas disponíveis para uso.')}
           required fullWidth
-          onValueChange={(operationalCapacity) => setForm((current) => ({ ...current, operationalCapacity }))} />
+          onValueChange={(operationalCapacity) => { setFieldErrors({}); setForm((current) => ({ ...current, operationalCapacity })); }} />
       </Stack>
-      <TextField label="Observações" value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))}
+      <TextField label="Observações" value={form.notes} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, notes: event.target.value })); }}
         error={!!notesError} helperText={notesError} multiline minRows={2} inputProps={{ maxLength: 255 }} />
     </OperationalFormPage>
   );
@@ -258,12 +266,13 @@ function SectorForm({ onClose, navigationAllowed, item, facility, onSaved }: Pag
   const [facilityId, setFacilityId] = useState(initialFacility ? String(initialFacility) : '');
   const [form, setForm] = useState(initial);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [newFacility, setNewFacility] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!facilityId) return;
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setFieldErrors({});
     try {
       const body = {
         ...form, code: form.code.toUpperCase(), capacity: Number(form.capacity),
@@ -274,7 +283,7 @@ function SectorForm({ onClose, navigationAllowed, item, facility, onSaved }: Pag
       void queries.invalidateQueries({ queryKey: installationCatalogKey(activeOrganization?.organizationId, 'sectors') });
       notify(item ? 'Setor atualizado com sucesso.' : 'Setor cadastrado com sucesso.', 'success');
       if (onSaved) onSaved(response.data); else onClose();
-    } catch (cause) { setError(saveError(cause)); } finally { setLoading(false); }
+    } catch (cause) { setFieldErrors(extractApiFieldErrors(cause)); setError(saveError(cause)); } finally { setLoading(false); }
   };
   if (newFacility && permissions.includes('facilities:manage')) return <FacilityForm
     onClose={() => setNewFacility(false)} navigationAllowed={navigationAllowed}
@@ -289,10 +298,13 @@ function SectorForm({ onClose, navigationAllowed, item, facility, onSaved }: Pag
           onCreate={permissions.includes('facilities:manage') ? { label: 'Cadastrar pátio', run: () => setNewFacility(true) } : undefined}
           emptyText="Nenhum pátio ativo cadastrado." />}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-        <TextField label="Código" value={form.code} onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))} inputProps={{ maxLength: 40 }} required fullWidth />
-        <TextField label="Nome" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} inputProps={{ maxLength: 120 }} required fullWidth />
+        <TextField label="Código" value={form.code} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, code: event.target.value })); }}
+          error={!!fieldErrors.code} helperText={fieldErrors.code} inputProps={{ maxLength: 40 }} required fullWidth />
+        <TextField label="Nome" value={form.name} onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, name: event.target.value })); }}
+          error={!!fieldErrors.name} helperText={fieldErrors.name} inputProps={{ maxLength: 120 }} required fullWidth />
         <NumberField label="Capacidade" value={form.capacity} min={1} required fullWidth
-          onValueChange={(capacity) => setForm((current) => ({ ...current, capacity }))} />
+          error={!!fieldErrors.capacity} helperText={fieldErrors.capacity}
+          onValueChange={(capacity) => { setFieldErrors({}); setForm((current) => ({ ...current, capacity })); }} />
       </Stack>
       <FormControl>
         <InputLabel id="sector-categories-label">Categorias</InputLabel>
@@ -362,6 +374,7 @@ function SpaceForm({ item, initialSector = '', fixedSector, onClose, navigationA
   const [sector, setSector] = useState(fixedSector ? String(fixedSector.id) : initialSector);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [newSector, setNewSector] = useState(false);
   const org = activeOrganization?.organizationId;
   const sectorDetail = useQuery({
@@ -379,7 +392,7 @@ function SpaceForm({ item, initialSector = '', fixedSector, onClose, navigationA
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || !canSave || !type) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setFieldErrors({});
     try {
       const body = { code, type, accessible: form.accessible, position: form.position.trim() || null };
       const { data } = item ? await updateInstallation<SpaceDetail>('spaces', item, body)
@@ -388,13 +401,14 @@ function SpaceForm({ item, initialSector = '', fixedSector, onClose, navigationA
       void queries.invalidateQueries({ queryKey: installationCatalogKey(activeOrganization?.organizationId, 'spaces') });
       notify(item ? 'Vaga atualizada com sucesso.' : 'Vaga cadastrada com sucesso.', 'success');
       onClose();
-    } catch (cause) { setError(saveError(cause)); } finally { setBusy(false); }
+    } catch (cause) { setFieldErrors(extractApiFieldErrors(cause)); setError(saveError(cause)); } finally { setBusy(false); }
   };
 
   const selectSector = (id: string) => {
     setSector(id);
     setForm((current) => ({ ...current, type: '' }));
     setError(null);
+    setFieldErrors({});
   };
   if (newSector && permissions.includes('facilities:manage')) return <SectorForm
     onClose={() => setNewSector(false)} navigationAllowed={navigationAllowed}
@@ -415,16 +429,18 @@ function SpaceForm({ item, initialSector = '', fixedSector, onClose, navigationA
       onRetry={() => void sectorDetail.refetch()} />}
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
       <TextField label="Código" value={form.code} inputProps={{ maxLength: 40 }}
-        onChange={(event) => setForm((current) => ({ ...current, code: event.target.value }))} fullWidth required
-        error={!!form.code && !validCode} helperText={form.code && !validCode ? 'Use letras, números, hífen ou sublinhado.' : undefined} />
+        onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, code: event.target.value })); }} fullWidth required
+        error={(!!form.code && !validCode) || !!fieldErrors.code} helperText={fieldErrors.code ?? (form.code && !validCode ? 'Use letras, números, hífen ou sublinhado.' : undefined)} />
       <TextField select label="Categoria" value={type} required fullWidth disabled={!allowed.length}
-        helperText={!item && !allowed.length ? (sector && sectorDetail.isFetching ? 'Carregando categorias…' : 'Escolha um setor ativo.') : undefined}
-        onChange={(event) => setForm((current) => ({ ...current, type: event.target.value as FacilityCategory }))}>
+        error={!!fieldErrors.type}
+        helperText={fieldErrors.type ?? (!item && !allowed.length ? (sector && sectorDetail.isFetching ? 'Carregando categorias…' : 'Escolha um setor ativo.') : undefined)}
+        onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, type: event.target.value as FacilityCategory })); }}>
         {allowed.map((category) => <MenuItem key={category} value={category}>{facilityCategoryLabel(category)}</MenuItem>)}
       </TextField>
     </Stack>
     <TextField label="Posição" value={form.position} inputProps={{ maxLength: 120 }}
-      onChange={(event) => setForm((current) => ({ ...current, position: event.target.value }))} fullWidth />
+      error={!!fieldErrors.position} helperText={fieldErrors.position}
+      onChange={(event) => { setFieldErrors({}); setForm((current) => ({ ...current, position: event.target.value })); }} fullWidth />
     <FormControlLabel label="Vaga acessível" control={<Switch checked={form.accessible}
       onChange={(_, accessible) => setForm((current) => ({ ...current, accessible }))} />} />
   </OperationalFormPage>;

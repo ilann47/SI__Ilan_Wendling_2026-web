@@ -125,8 +125,9 @@ A venda de mercadorias começa em **Vendas → Notas de Saída**. Não há módu
 nem vínculos de Pedido de Venda no contrato ativo. Pedidos de eventos e Ordens
 de Serviço são fluxos distintos.
 A home usa apenas Notas de Entrada pendentes. Desconto geral e custo médio
-ponderado seguem o contrato atual;
-não há estorno de Nota confirmada nem integração fiscal/bancária externa.
+ponderado seguem o contrato atual; notas confirmadas/emitidas contam com reversão
+interna auditada (`FiscalReversalDialog` sobre `/reversao`), sem transmissão
+fiscal ou bancária externa.
 
 
 ## Objetivo
@@ -167,7 +168,7 @@ permissões efetivas.
 
 ## Integrações externas (se houver)
 
-Somente o backend configurado por `VITE_API_URL` ou `/api` no mesmo host.
+Somente o backend configurado por `VITE_API_BASE_URL` (no cliente HTTP) / `VITE_BACKEND_URL` (no proxy Vite) ou `/api` no mesmo host.
 
 ## Tratamento de Erros
 
@@ -297,11 +298,10 @@ jsdom e o aviso do chunk MUI de 603,25 kB, sem reprovação dos gates.
   diretos. Notas de entrada ficam em Estoque/Compras; saída e serviço em Vendas.
   O identificador interno `comercial` e as URLs das telas são preservados.
   O catálogo `areaNavigation.tsx` continua usando `visibleProcessGroups` para RBAC.
-  Favoritos e recentes salvos em `kaneko.ui.{org}.{login}` não são apagados;
-  `rememberPath` continua registrando visitas para a busca existente.
+  Favoritos e recentes salvos em `kaneko.ui.{org}.{login}` são preservados quando existentes.
 - URLs antigas `/app/areas/{id}` e `/app/visao-geral` redirecionam para `/app`.
-  Sidebar, abas e páginas de área antigas permanecem no código, fora do shell/rotas ativos,
-  para não misturar uma limpeza ampla com a simplificação aprovada.
+  Componentes legados fora de uso (`AppSidebar`, `OpenModulesBar`, `HubLauncherButton`,
+  `ModuleSubnav`, `navigation.tsx`, `AreaHomePage`, `DashboardPage`, `HexMark`) foram removidos.
 - Em `xl+`, marca, áreas, busca e conta ficam na mesma linha. Entre `md` e `xl`,
   as áreas ocupam uma segunda linha de 44px. `layoutMetrics` sincroniza o espaço
   do conteúdo. No celular, as áreas abrem em um único drawer com grupos
@@ -321,26 +321,31 @@ jsdom e o aviso do chunk MUI de 603,25 kB, sem reprovação dos gates.
   Se a referência exige página, o shell mantém o documento montado, suspende
   seus diálogos e exibe o cadastro no conteúdo principal. Um único bloqueador de
   navegação dá prioridade à página contextual, inclusive no Voltar do navegador.
-- Nota de Entrada é página dedicada (lista/wizard/detalhe), fora do CRUD genérico.
+- Nota de Entrada é página dedicada (`InboundNotesPage`, `InboundNoteEditorPage`,
+  `InboundNoteDocumentPage`), fora do CRUD genérico.
 - Componentes ativos do shell: `AppHeader`, `HeaderAreaNavigation`,
-  `ContextSelector`, `UserAccountMenu` e métricas de layout (`layoutMetrics`).
+  `ContextSelector`, `UserAccountMenu` (incluindo troca de senha autenticada via
+  `POST /api/v1/me/password`) e métricas de layout (`layoutMetrics`).
+- `AuthContext` sincroniza sessão e organização ativa entre abas via evento `storage`
+  e verificação em `focus`.
 - A tela de seleção troca o contexto emitindo novo JWT; IDs de tenant não são
   enviados por header.
 - O login continua emitindo JWT global compatível com as APIs legadas.
-- Usuário sem Membership recebe estado explícito de acesso não provisionado e
-  não entra no shell tenant-aware. Após login ou cadastro, o JWT global exige
+- Usuário sem Membership cai em `OrganizationSelectionPage` (sem acesso a rotas
+  internas) até selecionar ou provisionar uma organização. Após login ou cadastro, o JWT global exige
   escolha explícita mesmo com uma única organização. Um JWT contextual válido
   pode restaurar a organização ativa ao recarregar a aplicação.
-- O vendor compartilhado ainda gera aviso acima de 500 kB; páginas operacionais
-  agora são carregadas em chunks independentes.
+- O bundle vendor é particionado em `vite.config.ts` (`grid`, `pickers`, `mui-icons`,
+  `mui-system`, `mui`, `query`, `react-vendor`) e páginas públicas/operacionais são
+  carregadas sob demanda sem chunks acima de 500 kB.
 - Ferramentas de teste e lint são somente `devDependencies`; Vite 7 e Vitest 4
   substituem versões vulneráveis sem alterar React, MUI ou o runtime do produto.
 - O shell contextual reúne o fluxo enterprise de eventos e as superfícies
-  legadas preservadas. As rotas antigas são identificadas como compatibilidade;
-  suas APIs ainda não garantem isolamento organizacional, exceto Pagamentos V38,
-  Clientes V40, Transportadoras V41, Frota V48, Fornecedores V42, Cargos V43 e
-  Funcionários documentados em [[pagamentos]], [[clientes]], [[logistica]],
-  [[fornecedores]] e [[rh]].
+  preservadas já migradas para escopo multi-tenant (Pagamentos V38, Clientes V40,
+  Transportadoras V41, Fornecedores V42, Cargos V43, Funcionários, Frota V48,
+  Catálogo V50-V53, Estoque V54, Notas de Entrada e Contas a Pagar V55, Notas de
+  Saída e Contas a Receber V56, Notas de Serviço V57, Ordens de Serviço e Pátio),
+  permanecendo globais apenas Geografia e Usuários de plataforma.
 - O shell possui skip link, foco visível, rótulos acessíveis e respeita redução
   de movimento. A fonte externa foi removida para não depender de rede na operação.
 - O design system global define hierarquia tipográfica, espaçamento, foco e alvos

@@ -22,7 +22,7 @@ export interface RowAction {
   color?: 'primary' | 'secondary' | 'success' | 'warning' | 'error' | 'inherit';
   method: 'post' | 'put' | 'delete';
   /** Constroi o sufixo do path a partir da linha, ex.: (row) => `/${row.id}/baixa`. */
-  pathSuffix: (row: Record<string, any>) => string;
+  pathSuffix: (row: Record<string, unknown>) => string;
   /** Mensagem de confirmacao (quando nao ha formulario). */
   confirm?: string;
   /** Campos para coletar um corpo/params antes de executar (ex.: baixa). */
@@ -30,7 +30,7 @@ export interface RowAction {
   /** Onde enviar os dados coletados pelo formulario. Default 'body'. */
   payloadAs?: 'body' | 'params';
   /** Predicado para exibir a acao apenas em certos estados. */
-  visible?: (row: Record<string, any>) => boolean;
+  visible?: (row: Record<string, unknown>) => boolean;
 }
 
 export interface ResourceConfig {

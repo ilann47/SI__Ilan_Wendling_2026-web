@@ -1,4 +1,5 @@
 import type { PerfilUsuario } from '../../types';
+import { mascaraCnpj, normalizaDocumentoFiscal } from '../../utils/documento';
 
 export interface MeProfile {
   id: number;
@@ -76,19 +77,18 @@ export function digitsOnly(value: string): string {
   return value.replace(/\D/g, '');
 }
 
-/** Máscara visual de CNPJ (##.###.###/####-##). */
+export function cleanOrganizationDocument(value: string): string {
+  return normalizaDocumentoFiscal(value).replace(/[^A-Z0-9]/g, '').slice(0, 14);
+}
+
+/** Máscara visual de CNPJ numérico ou alfanumérico (##.###.###/####-##). */
 export function formatCnpjMask(value: string): string {
-  const digits = digitsOnly(value).slice(0, 14);
-  return digits
-    .replace(/^(\d{2})(\d)/, '$1.$2')
-    .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
-    .replace(/\.(\d{3})(\d)/, '.$1/$2')
-    .replace(/(\d{4})(\d)/, '$1-$2');
+  return mascaraCnpj(cleanOrganizationDocument(value), true);
 }
 
 export function toOrganizationCreateRequest(values: OrganizationFormValues): OrganizationCreateRequest {
   return {
-    document: digitsOnly(values.document),
+    document: cleanOrganizationDocument(values.document),
     legalName: values.legalName.trim(),
     tradeName: values.tradeName.trim() || null,
     currency: values.currency.trim().toUpperCase(),

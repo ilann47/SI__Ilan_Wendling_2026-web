@@ -34,25 +34,27 @@ conveniência, logística, geografia, RH e usuários.
 
 ## Estrutura de Dados (DTOs, Entidades)
 
-`allConfigs` registra os CRUDs antigos. `PatioPage` e `RelatoriosPage` continuam
-como páginas próprias. `App.tsx` materializa uma rota para cada configuração e
-`navigation.tsx` organiza os acessos por área funcional.
+`allConfigs` registra os CRUDs compartilhados, enquanto Notas Fiscais, Contas a
+Pagar/Receber, Estoque, Ordens de Serviço, `PatioPage` e `RelatoriosPage` possuem
+páginas dedicadas. `App.tsx` materializa as rotas correspondentes e
+`areaNavigation.tsx` organiza os acessos por processo no cabeçalho (`HeaderAreaNavigation`).
 
 ## Integrações externas (se houver)
 
-Nenhuma nova integração. As telas chamam somente o backend existente.
+Nenhuma nova integração. As telas chamam somente o backend existente (`VITE_API_BASE_URL`).
 
 ## Tratamento de Erros
 
-Permanece centralizado em `api/client` e nos componentes CRUD. As APIs legadas,
-exceto Pagamentos V38, Clientes V40, Transportadoras V41, Frota V48,
-Fornecedores V42, Cargos V43 e Funcionários, ainda não possuem escopo por
-organização; esse risco não é ocultado nem corrigido no frontend.
+Permanece centralizado em `api/client`, `formValidation.ts` (`problem.erros`) e nos
+componentes de formulário/CRUD. Os módulos operacionais, cadastrais, fiscais,
+financeiros e de estoque (ondas V38 a V57) operam isolados pela organização ativa no
+JWT contextual; apenas Geografia (`paises`, `estados`, `cidades`) e Usuários de
+plataforma (`/api/usuarios`) permanecem globais por definição de domínio.
 
 ## Testes (curl ou equivalente)
 
 `App.test.tsx` protege rotas representativas de operação, fiscal e conveniência.
-`navigation.test.tsx` impede nova remoção silenciosa dos módulos do menu.
+`HeaderAreaNavigation.test.tsx` e `hubModules.test.ts` protegem os processos e permissões de menu.
 
 ## Decisões Técnicas
 

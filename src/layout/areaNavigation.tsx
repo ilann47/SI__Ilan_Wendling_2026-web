@@ -33,12 +33,18 @@ import TrendingDownOutlinedIcon from '@mui/icons-material/TrendingDownOutlined';
 import TrendingUpOutlinedIcon from '@mui/icons-material/TrendingUpOutlined';
 import WarehouseOutlinedIcon from '@mui/icons-material/WarehouseOutlined';
 import WorkOutlineIcon from '@mui/icons-material/WorkOutline';
-import { navGroups, type NavItem } from './navigation';
 import { EVENT_READ_PERMISSIONS } from '../auth/administrationAccess';
 import { PATIO_PAGE_ACCESS, REPORTS_PAGE_ACCESS } from '../auth/accessPolicy';
 import { canOpenAppPath } from '../auth/routeAccess';
 import { isOperationalNavigationPath } from './operationalNavigation';
 import type { Perfil } from '../auth/AuthContext';
+
+export interface NavItem {
+  label: string;
+  path: string;
+  icon: ReactNode;
+  permissions?: readonly string[];
+}
 
 /** Grupo de processos dentro de uma área (mega menu estilo Bling, visual Kaneko). */
 export interface AreaProcessGroup {
@@ -407,7 +413,7 @@ export function visibleProcessGroups(
     .filter((group) => group.items.length > 0);
 }
 
-/** Itens flat da área (sidebar) — usa mega menu quando existir; senão o grupo clássico. */
+/** Itens flat da área — usa os grupos de processo filtrados por permissão. */
 export function areaFlatNavItems(areaId: string, permissions: readonly string[], profile?: Perfil): NavItem[] {
   const menu = areaMenuFor(areaId);
   if (menu) {
@@ -415,18 +421,3 @@ export function areaFlatNavItems(areaId: string, permissions: readonly string[],
   }
   return [];
 }
-
-/** Resolve rótulo humano para path favorito/recente. */
-export function labelForPath(path: string): string {
-  const normalized = path.split('?')[0] ?? path;
-  const fromAreas = areaMenus
-    .flatMap((menu) => menu.processGroups.flatMap((group) => group.items))
-    .find((item) => item.path === path || item.path.split('?')[0] === normalized);
-  if (fromAreas) return fromAreas.label;
-  const fromNav = navGroups
-    .flatMap((group) => group.items)
-    .find((item) => path === item.path || path.startsWith(`${item.path}/`) || item.path === normalized);
-  return fromNav?.label ?? (path.replace(/^\/app\/?/, '') || 'Hub');
-}
-
-export type { ReactNode };

@@ -37,6 +37,7 @@ import type { FieldConfig } from '../components/form/fieldConfig';
 import { useSnackbar } from '../components/SnackbarProvider';
 import { formatCurrency, formatDate, formatStatusLabel } from '../utils/format';
 import { DECIMAL_STEP } from '../utils/fixedDecimal';
+import { validateDateNotBefore } from '../utils/formValidation';
 
 const orderSorts = [
   { value: 'dataAbertura,desc', label: 'Abertura mais recente' },
@@ -58,7 +59,14 @@ const fields: FieldConfig[] = [
   { name: 'clienteId', label: 'Cliente', type: 'reference', required: true, cols: 8,
     reference: { basePath: '/api/clientes', labelField: 'nome', params: { ativo: true } } },
   { name: 'dataAbertura', label: 'Abertura', type: 'date', cols: 4 },
-  { name: 'previsaoConclusao', label: 'Previsão de conclusão', type: 'date', cols: 4 },
+  {
+    name: 'previsaoConclusao',
+    label: 'Previsão de conclusão',
+    type: 'date',
+    cols: 4,
+    dependsOn: ['dataAbertura'],
+    validate: validateDateNotBefore('dataAbertura', 'A previsão de conclusão não pode ser anterior à abertura.'),
+  },
   { name: 'moeda', label: 'Moeda', type: 'text', cols: 2, defaultValue: 'BRL' },
   { name: 'valorDesconto', label: 'Desconto', type: 'money', cols: 2, defaultValue: 0 },
   { name: 'observacao', label: 'Observação', type: 'textarea' },
@@ -146,7 +154,7 @@ function ServiceOrdersWorkspace({ orgId, permissions }: { orgId?: number; permis
   if (canEditOrder && editing !== undefined && formLocation.name === (editing ? `editar-${editing.id}` : 'novo')) {
     return <ResourceFormPage title={editing ? 'Editar ordem' : 'Nova ordem'} fields={fields}
       initialValues={editing ? toForm(editing) : undefined} submitting={save.isPending}
-      error={save.error ? describeError(save.error) : null} onClose={closeForm} onSubmit={async (values) => save.mutateAsync(values)}
+      error={save.error ? describeError(save.error) : null} apiError={save.error} onClose={closeForm} onSubmit={async (values) => save.mutateAsync(values)}
       onSaved={(updated) => {
         setEditing(undefined);
         setSearchParams((current) => {
@@ -257,7 +265,7 @@ function ServiceOrdersWorkspace({ orgId, permissions }: { orgId?: number; permis
       onConfirm={() => completing && complete.mutate(completing)} />
     <ResourceFormDialog open={!!cancelling} title="Cancelar ordem" fields={[
       { name: 'motivo', label: 'Motivo', type: 'textarea', required: true },
-    ]} submitting={cancel.isPending} onClose={() => setCancelling(null)}
-      onSubmit={(values) => cancel.mutate(values)} />
+    ]} submitting={cancel.isPending} apiError={cancel.error} onClose={() => setCancelling(null)}
+      onSubmit={(values) => cancel.mutateAsync(values)} />
   </Box>;
 }

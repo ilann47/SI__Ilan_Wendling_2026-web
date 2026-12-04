@@ -6,10 +6,12 @@ import { PermissionRoute } from './auth/PermissionRoute';
 import { inboundEditorAccess, outboundEditorAccess, patioReceiptAccess, resourceRouteAccess, routePolicies } from './auth/routeAccess';
 import { ProtectedRoute } from './auth/ProtectedRoute';
 import { AppLayout } from './layout/AppLayout';
-import { LoginPage } from './pages/LoginPage';
-import { RegisterPage } from './pages/RegisterPage';
 import { allConfigs } from './resources';
 
+const LoginPage = lazy(() => import('./pages/LoginPage')
+  .then((module) => ({ default: module.LoginPage })));
+const RegisterPage = lazy(() => import('./pages/RegisterPage')
+  .then((module) => ({ default: module.RegisterPage })));
 const HubHomePage = lazy(() => import('./pages/HubHomePage')
   .then((module) => ({ default: module.HubHomePage })));
 const EventAccessPage = lazy(() => import('./pages/EventAccessPage')
@@ -34,10 +36,10 @@ const StockPage = lazy(() => import('./pages/StockPage')
   .then((module) => ({ default: module.StockPage })));
 const InboundNotesPage = lazy(() => import('./pages/InboundNotesPage')
   .then((module) => ({ default: module.InboundNotesPage })));
-const InboundNoteWizardPage = lazy(() => import('./pages/InboundNoteWizardPage')
-  .then((module) => ({ default: module.InboundNoteWizardPage })));
-const InboundNoteDetailPage = lazy(() => import('./pages/InboundNoteDetailPage')
-  .then((module) => ({ default: module.InboundNoteDetailPage })));
+const InboundNoteEditorPage = lazy(() => import('./pages/InboundNoteEditorPage')
+  .then((module) => ({ default: module.InboundNoteEditorPage })));
+const InboundNoteDocumentPage = lazy(() => import('./pages/InboundNoteDocumentPage')
+  .then((module) => ({ default: module.InboundNoteDocumentPage })));
 const OutboundNotesPage = lazy(() => import('./pages/OutboundNotesPage')
   .then((module) => ({ default: module.OutboundNotesPage })));
 const OutboundNoteEditorPage = lazy(() => import('./pages/OutboundNoteEditorPage')
@@ -151,13 +153,13 @@ export function App() {
             <PermissionRoute {...routePolicies['notas-entrada']}><InboundNotesPage /></PermissionRoute>
           } />
           <Route path="notas-entrada/nova" element={
-            <PermissionRoute {...inboundEditorAccess}><InboundNoteWizardPage /></PermissionRoute>
+            <PermissionRoute {...inboundEditorAccess}><InboundNoteEditorPage /></PermissionRoute>
           } />
           <Route path="notas-entrada/:id/editar" element={
-            <PermissionRoute {...inboundEditorAccess}><InboundNoteWizardPage /></PermissionRoute>
+            <PermissionRoute {...inboundEditorAccess}><InboundNoteEditorPage /></PermissionRoute>
           } />
           <Route path="notas-entrada/:id" element={
-            <PermissionRoute {...routePolicies['notas-entrada']}><InboundNoteDetailPage /></PermissionRoute>
+            <PermissionRoute {...routePolicies['notas-entrada']}><InboundNoteDocumentPage /></PermissionRoute>
           } />
           <Route path="notas-entrada/importar" element={
             <PermissionRoute {...routePolicies['notas-entrada']}><XmlInboundImportPage /></PermissionRoute>

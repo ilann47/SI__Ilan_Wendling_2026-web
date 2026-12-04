@@ -1,9 +1,12 @@
 import type { GridColDef } from '@mui/x-data-grid';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  buildSortOptions,
+  formatSortModel,
   loadResourcePageById,
   operationalColumns,
   operationalFilters,
+  parseSortParam,
 } from './CrudResourcePage';
 import type { FilterConfig } from './resourceConfig';
 
@@ -24,6 +27,24 @@ describe('apresentação operacional das listagens', () => {
     ];
 
     expect(operationalFilters(filters).map((filter) => filter.name)).toEqual(['nome']);
+  });
+
+  it('converte ordenação entre GridSortModel e parâmetro sort da API', () => {
+    expect(parseSortParam('nome,asc')).toEqual([{ field: 'nome', sort: 'asc' }]);
+    expect(parseSortParam('dataEmissao,desc')).toEqual([{ field: 'dataEmissao', sort: 'desc' }]);
+    expect(parseSortParam(undefined)).toEqual([]);
+    expect(formatSortModel([{ field: 'nome', sort: 'desc' }], 'nome,asc')).toBe('nome,desc');
+    expect(formatSortModel([], 'nome,asc')).toBe('nome,asc');
+
+    const options = buildSortOptions(
+      [
+        { field: 'id', headerName: 'ID' },
+        { field: 'nome', headerName: 'Nome' },
+        { field: 'status', headerName: 'Situação', sortable: false },
+      ],
+      'id,desc',
+    );
+    expect(options.map((o) => o.value)).toEqual(['id,desc', 'nome,asc', 'nome,desc']);
   });
 });
 

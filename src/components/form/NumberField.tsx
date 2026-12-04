@@ -46,8 +46,17 @@ export function NumberField({
       {...props}
       type="number"
       value={value}
+      onWheel={(event) => {
+        if (document.activeElement === event.target) {
+          (event.target as HTMLElement).blur();
+        }
+      }}
       onKeyDown={handleKeyDown}
       onChange={(event) => {
+        if (event.target.value === '' && (event.target as HTMLInputElement).validity?.badInput) {
+          setLocalError('Valor numérico incompleto ou separador inválido.');
+          return;
+        }
         const next = normalizeNumericInput(event.target.value);
         const parsed = Number(next);
         if (next !== '' && min !== undefined && Number.isFinite(parsed) && parsed < min) {

@@ -1,6 +1,7 @@
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import LogoutIcon from '@mui/icons-material/Logout';
 import { type ResourceConfig } from '../components/crud/resourceConfig';
+import { validateDateNotBefore } from '../utils/formValidation';
 import { cols } from './columns';
 import { tipoVeiculoOptions, statusMensalistaOptions } from './options';
 
@@ -78,7 +79,7 @@ export const veiculosConfig: ResourceConfig = {
     { name: 'ativo', label: 'Situação', type: 'boolean' },
   ],
   fields: [
-    { name: 'placa', label: 'Placa', type: 'text', required: true, cols: 3 },
+    { name: 'placa', label: 'Placa', type: 'text', required: true, maxLength: 10, cols: 3 },
     { name: 'tipo', label: 'Tipo', type: 'select', cols: 3, options: tipoVeiculoOptions, defaultValue: 'CARRO' },
     { name: 'modelo', label: 'Modelo', type: 'text', cols: 3 },
     { name: 'cor', label: 'Cor', type: 'text', cols: 3 },
@@ -156,7 +157,14 @@ export const mensalistasConfig: ResourceConfig = {
     },
     { name: 'valorMensal', label: 'Mensalidade', type: 'money', required: true, cols: 4 },
     { name: 'dataInicio', label: 'Início', type: 'date', cols: 4 },
-    { name: 'dataFim', label: 'Fim', type: 'date', cols: 4 },
+    {
+      name: 'dataFim',
+      label: 'Fim',
+      type: 'date',
+      cols: 4,
+      dependsOn: ['dataInicio'],
+      validate: validateDateNotBefore('dataInicio', 'A data final não pode ser anterior à data de início.'),
+    },
     { name: 'status', label: 'Situação', type: 'select', cols: 4, options: statusMensalistaOptions, defaultValue: 'ATIVO' },
   ],
 };

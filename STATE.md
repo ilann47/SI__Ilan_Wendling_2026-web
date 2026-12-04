@@ -2,8 +2,15 @@
 
 # Estado do Projeto
 
-**Última atualização:** 2026-11-22
-**Fase atual:** padronização dos seletores operacionais.
+**Última atualização:** 2026-11-26
+**Fase atual:** endurecimento multi-aba, formulários, administração, QR/relatórios, limpeza de código morto e code-splitting.
+
+- Sincronização multi-aba ativa em `AuthContext` (`storage` + `focus`): logout ou troca de organização/usuário em uma aba invalida imediatamente o cache e ressincroniza a sessão nas demais abas abertas.
+- Preservação de caixa baixa em `login` (`preserveCase: true`), senha opcional na edição de usuários (`PUT /api/usuarios/{id}`), ativação/inativação direta (`ativo`) e troca da própria senha autenticada via `POST /api/v1/me/password` no menu Minha Conta.
+- Ordenação server-side real em `CrudResourcePage`, `InboundNotesPage` e `OutboundNotesPage`; limpeza de campos opcionais na edição enviando `null` (`buildResourcePayload`) com respeito a `disabledWhen`; destaque inline de `problem.erros` da API nos formulários.
+- Administração com seletores padronizados de moeda/região/plano/fuso no perfil da organização e listagem/revogação direta de atribuições de papel (`GET/DELETE .../role-assignments` com `If-Match`).
+- Credenciais de venda renderizam QR Code SVG ISO/IEC 18004 real com opção de impressão; Relatórios contam com exportação CSV UTF-8 (`;`), impressão, validação de período e cartões mobile.
+- Código morto removido (`AppSidebar`, `OpenModulesBar`, `HubLauncherButton`, `ModuleSubnav`, `navigation.tsx`, `AreaHomePage`, `DashboardPage`, `NoOrganizationAccessPage`, `OrganizationProvisioningCard`, `ResourceIdField`, `ActionIconButton`, `HexMark`, `actionTokens`, `inboundNoteCosts` e shims de notas de entrada), zero `any` explícitos e `manualChunks` ajustado sem chunks >500 kB.
 
 - Eventos, Instalações, Portaria, Acessos, Vendas e Administração usam a mesma
   lista com busca. Cadastros contextuais e permissões existentes foram preservados.
@@ -176,5 +183,5 @@ criada pelo roteiro; sem alteração de backend, schema, permissões, commit ou 
 
 ## Bloqueios / Dívidas técnicas
 
-- Nenhum bloqueio neste recorte. Aviso preexistente de chunk MUI >500 kB.
+- Nenhum bloqueio neste recorte. Divisão de chunks ajustada em `vite.config.ts` + lazy-load de rotas públicas/internas (build sem chunks >500 kB).
 - Esta entrega é local; sem commit, push ou deploy de produção.

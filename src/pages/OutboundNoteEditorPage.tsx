@@ -5,6 +5,7 @@ import { FormProvider, useForm } from 'react-hook-form';
 import { useBeforeUnload, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useManagedFormBlocker } from '../context/formNavigationCore';
 import { describeError, getHttpStatus } from '../api/client';
+import { applyApiFieldErrors, validateDateNotBefore } from '../utils/formValidation';
 import { canCorrectRejectedCreate } from '../api/inboundNotes';
 import { buildNotaSaidaPayload, outboundNotesApi, outboundNoteVersion } from '../api/outboundNotes';
 import { tenantQueryKey } from '../api/queryKeys';
@@ -35,7 +36,13 @@ const fields = new Map(notaSaidaConfig.fields.map((field): [string, FieldConfig]
   switch (field.name) {
     case 'numero': return [field.name, { ...field, label: 'Número da nota' }];
     case 'dataEmissao': return [field.name, { ...field, label: 'Data de emissão', cols: 6 }];
-    case 'dataSaida': return [field.name, { ...field, label: 'Data de saída', cols: 6 }];
+    case 'dataSaida': return [field.name, {
+      ...field,
+      label: 'Data de saída',
+      cols: 6,
+      dependsOn: ['dataEmissao'],
+      validate: validateDateNotBefore('dataEmissao', 'A data de saída não pode ser anterior à data de emissão.'),
+    }];
     case 'condicaoPagamentoId': return [field.name, { ...field, helperText: 'Sem condição, a cobrança é à vista. Confira as parcelas depois de salvar.',
       reference: { ...field.reference!, readPermissions: ['payments:read'], params: { ativo: true } } }];
     case 'valorDesconto': return [field.name, { ...field, label: 'Desconto geral' }];
@@ -131,7 +138,11 @@ function OutboundEditor({ org, login, note }: { org: number; login?: string; not
       updateSent.current = false;
       if (attempt) return outboundNotesApi.createDraft(attempt.body, attempt.key);
       if (!await form.trigger()) throw new Error('Confira os campos destacados antes de continuar.');
-      const body = buildNotaSaidaPayload(form.getValues());
+      const currentValues = form.getValues();
+      if (currentValues.dataEmissao && currentValues.dataSaida && String(currentValues.dataSaida) < String(currentValues.dataEmissao)) {
+        throw new Error('A data de saída não pode ser anterior à data de emissão.');
+      }
+      const body = buildNotaSaidaPayload(currentValues);
       if (saved) {
         const version = outboundNoteVersion(saved);
         updateSent.current = true;
@@ -156,6 +167,7 @@ function OutboundEditor({ org, login, note }: { org: number; login?: string; not
       }
       const status = getHttpStatus(cause);
       if (updateSent.current && (!status || status >= 500 || status === 412 || status === 428)) setReloadRequired(true);
+      applyApiFieldErrors(cause, form.setError, { allowedFields: [...fields.keys()] });
       setError(describeError(cause));
     },
   });

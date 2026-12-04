@@ -130,6 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const hydrationStarted = useRef(false);
   const permissionRefreshToken = useRef<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(() => userFromToken(getToken()));
+  const lastKnownToken = useRef<string | null>(getToken());
   const [isContextLoading, setContextLoading] = useState(() => !!getToken());
   const [organizations, setOrganizations] = useState<AccessibleOrganization[]>([]);
   const [activeOrganization, setActiveOrganization] =
@@ -139,6 +140,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [organizationSelectionRequested, setOrganizationSelectionRequested] = useState(false);
 
   const logout = useCallback(() => {
+    lastKnownToken.current = null;
+    void queryClient.cancelQueries();
     queryClient.clear();
     setToken(null);
     setUser(null);
@@ -172,6 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       await queryClient.cancelQueries();
       queryClient.clear();
+      lastKnownToken.current = data.token;
       setToken(data.token);
       setUser({
         login: meResponse.data.login || userFromToken(data.token)?.login || '',
@@ -241,20 +245,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [activeOrganization, permissions, queryClient]);
 
+  const syncExternalToken = useCallback((nextToken: string | null): boolean => {
+    if (nextToken === lastKnownToken.current) return false;
+    lastKnownToken.current = nextToken;
+    if (getToken() !== nextToken) setToken(nextToken);
+    if (!nextToken) {
+      logout();
+      return true;
+    }
+    const nextUser = userFromToken(nextToken);
+    if (!nextUser) {
+      logout();
+      return true;
+    }
+    hydrationStarted.current = true;
+    permissionRefreshToken.current = null;
+    void queryClient.cancelQueries();
+    queryClient.clear();
+    setUser(nextUser);
+    setActiveOrganization(null);
+    setPermissions([]);
+    setContextError(null);
+    setOrganizationSelectionRequested(false);
+    setContextLoading(true);
+    void loadOrganizations().catch(() => undefined);
+    return true;
+  }, [loadOrganizations, logout, queryClient]);
+
   useEffect(() => {
     setUnauthorizedHandler(logout);
     return () => setUnauthorizedHandler(null);
   }, [logout]);
 
   useEffect(() => {
-    const refresh = () => { void refreshPermissions(); };
+    const refresh = () => {
+      if (!syncExternalToken(getToken())) {
+        void refreshPermissions();
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== 'kaneko.token') return;
+      const nextToken = event.key === 'kaneko.token' ? event.newValue : getToken();
+      syncExternalToken(nextToken);
+    };
     setForbiddenHandler(refresh);
     window.addEventListener('focus', refresh);
+    window.addEventListener('storage', onStorage);
     return () => {
       setForbiddenHandler(null);
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('storage', onStorage);
     };
-  }, [refreshPermissions]);
+  }, [refreshPermissions, syncExternalToken]);
 
   useEffect(() => {
     if (user && !hydrationStarted.current) {
@@ -263,7 +305,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [loadOrganizations, user]);
 
-  const markHydrated = useCallback(() => {
+  const markHydrated = useCallback((token: string) => {
+    lastKnownToken.current = token;
     hydrationStarted.current = true;
   }, []);
 
@@ -286,7 +329,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       data.login,
       normalizePerfil(data.perfil),
       setUser,
-      markHydrated,
+      () => markHydrated(data.token),
       loadOrganizations,
     );
   }, [loadOrganizations, markHydrated]);
@@ -304,7 +347,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       data.login,
       normalizePerfil(data.perfil),
       setUser,
-      markHydrated,
+      () => markHydrated(data.token),
       loadOrganizations,
     );
   }, [loadOrganizations, markHydrated]);
